@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="一条生产线换了两班人。白班导出一份报警记录，夜班也导出一份。要给工程师一张表，每种报警只占一行，写清这一天一共发生几次。两班各自统计，再把两张表接起来，过热却出现了两行。少的那一步，正是这章要学的。">
+<title>MapReduce 批处理 · 两台机器各算一半，为什么报表里有两行“过热”？ · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="07.css?v=2">
+</head>
+<body data-chapter="7" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 7 章　MapReduce 批处理</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 7 章　MapReduce</a>
+<a href="#signal"><i>01</i><span>先在纸上做一遍</span></a>
+<a href="#split" class="exam"><i>02</i><span>机器接到的是哪一段输入</span></a>
+<a href="#roles" class="exam"><i>03</i><span>提交一份程序，谁来分派工作</span></a>
+<a href="#shuffle" class="exam"><i>04</i><span>十笔报警怎样在两端会合</span></a>
+<a href="#routing"><i>05</i><span>亲手排查重复的 H</span></a>
+<a href="#mean"><i>06</i><span>平均数能不能先在本地算</span></a>
+<a href="#algebra"><i>07</i><span>题目换了，怎样重新设计键</span></a>
+<a href="#program"><i>08</i><span>把十条报警写进 Hadoop</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+<div class="note-index"><span class="dot"></span> 课件明确标注的重点<br><a class="practiceLink" href="../classic.html#focus/group7">做本章专项题 →</a></div></nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 7 章　/　MapReduce 批处理</p><h1>两台机器各算一半，为什么报表里有两行“过热”？</h1>
+<p class="lead">一条生产线换了两班人。白班导出一份报警记录，夜班也导出一份。要给工程师一张表，每种报警只占一行，写清这一天一共发生几次。两班各自统计，再把两张表接起来，过热却出现了两行。少的那一步，正是这章要学的。</p></div>
+<section id="signal">
+<h2><span>01</span>先在纸上做一遍</h2>
+<p>每次传感器报警就写一个代号。H 表示过热，F 表示风扇故障，S 表示信号中断。这里统计的是报警记录条数，同一台设备连续报三次也算三次。两份文件各有两行，行内的空格把代号分开。</p>
+<table class="simple"><thead><tr><th>文件</th><th>第一行</th><th>第二行</th></tr></thead><tbody><tr><td>白班</td><td>H S H</td><td>H F</td></tr><tr><td>夜班</td><td>S F F</td><td>H F</td></tr></tbody></table>
+<p>把字母 H 逐个圈起来。第一行圈到两个，第二行又一个，夜班最后再补一个。沿着这条线，H 的答案是 4。再数 F 和 S，分别是 4 和 2。把三行结果加起来应当等于原始代号总数 10。把这两个检验写在纸边，后面每改一次做法都回来核对。</p>
+<p>如果每个字母都扫一遍文件，明天增加到一千种报警，就得扫一千遍。另一种做法是只走一遍，边走边记账。读到 H，就在写着 H 的那行加一。难处在于两台机器各有一张纸，白班纸上 H 是 3，夜班纸上是 1。谁来把这两笔加到一起？</p>
+<h3>给每一笔标出归属</h3>
+<p>先暂时放下机器。把“给 H 加一次”记成 <code>(H, 1)</code>。括号里左边的 H 决定这笔账归谁，叫作<strong>键</strong>（key），右边的 1 是这次要交过去的量，叫作<strong>值</strong>（value）。合在一起叫键值对。白班第一行可以写成三笔。</p>
+<pre><code>H S H   →   (H, 1)  (S, 1)  (H, 1)</code></pre>
+<p>读一条记录，按规则产生零笔、一笔或多笔中间记录，这一步叫 <strong>Map</strong>，即映射。让框架把两班所有 H 的值交到一处，得到 <code>H → [1, 1, 1, 1]</code>。接过一个键及其一组值，按题意把它们合起来，这一步叫 <strong>Reduce</strong>，即归约。列表只表示这组值有哪些，程序可以边读边加，无须把整组装进内存。</p>
+<p>这两个函数合起来给了程序员一种分工方式，叫 <strong>MapReduce</strong>。每份输入都可独立地做第一步。只要同一种报警的记录最终能会合，第一步可以同时在许多台机器上执行，这就是数据并行。</p>
+<details class="check"><summary>报告改为“每班每种报警各有几次”，只改最后的加法行不行？</summary><p>原先只交出了代号和 1。两班的 H 混在一起以后，没有线索把它们分开。读文件时就应保留班次，用 <code>((白班, H), 1)</code> 这样的复合键。每组仍然求和，最后会得到白班 H 为 3、夜班 H 为 1。先写出结果中一行代表什么，通常就能定下键。</p></details>
+</section>
+<section id="split">
+<h2><span>02</span>机器接到的是哪一段输入</h2><p class="flag">课件 7.3　工作流程重点</p>
+<p>将场景放大。假设一天有 600 GiB 记录分散存放在 HDFS 上。全部搬到一台电脑，即使网络每秒稳定交付 1 GiB，仅搬运也需要 600 秒，还没开始计数。如果把十几行计算规则交给存有副本的机器，很多输入就能在当地读完。调度时优先靠近输入的做法叫作<strong>数据本地性</strong>。当地机器一直忙，也可能改在别处读。</p>
+<p>HDFS 关心文件的字节存在哪些块里。计算框架还要解决另一个问题，给每个读数据的任务划多大的工作范围。描述一段输入范围及其候选位置的对象叫<strong>输入切片</strong>（InputSplit）。生成切片不会复制这些字节。普通文件切片可以只带文件路径、起点、长度和位置提示。</p>
+<h3>第一处切口恰好落在一行中间</h3>
+<p>把白班文件里的空格也算一个字节，每行后面有一个换行字节。下面用点表示空格，用 ↵ 表示换行。每个格子恰好一个字节，最左边编号为 0。</p>
+<pre><code>偏移   0 1 2 3 4 5 6 7 8 9
+内容   H · S · H ↵ H · F ↵</code></pre>
+<p>假定只为演示，切片分成 <code>[0,4)</code> 和 <code>[4,10)</code>。第一个范围在第二个 H 之前就结束了。把两边各自按半行输出，会让一条记录变成两条。文本记录读取器可以把第一行读到换行处，第二个读取器从切口跳过已由前者负责的残行，再处理下一行。</p>
+<p>Hadoop 用 <strong>InputFormat</strong> 确定切片和读法，具体读取一条条记录的是 <strong>RecordReader</strong>。使用普通、未压缩的 <code>TextInputFormat</code> 时，传给 Map 的键是这行起点的字节偏移，值是去掉行结束符的文字。这里两次调用是 <code>(0, "H S H")</code> 与 <code>(6, "H F")</code>。换一个文件，偏移又从 0 开始。</p>
+<aside class="margin"><b>一块、一片、一行</b>块是存储单位，切片决定 Map 任务数，记录决定 map 函数通常被调用多少次。不可切分压缩文件可能跨了很多块却只有一个切片。也有输入格式能把多个小文件合成一片。</aside>
+<p>回到全章小样本。下面约定每个文件各生成一个切片，因此有两个 Map 任务。一个任务会先后收到两条输入记录，一共调用四次 map 函数，输出十个中间键值对。把这几个数填到笔记里，后面再补 Reduce 的两个数。</p>
+<details class="check"><summary>六个切片，集群同时只能运行两个 Map，要拆成六个作业吗？</summary><p>一个作业含六个逻辑 Map 任务。理想情况下每轮两项，共三轮。若任务耗时不同，一个完成就可能接着运行下一个。某个任务失败重试会增加执行尝试的次数，切片总数仍是六。</p></details>
+</section>
+<section id="roles">
+<h2><span>03</span>提交一份程序，谁来分派工作</h2><p class="flag">课件 7.2　第一代体系结构重点</p>
+<p>工程师把“统计这两份文件”交给集群，希望拿到一个结果目录。从提交到产生结果，这个完整请求称为一个<strong>作业</strong>（Job）。我们先按课件的第一代 Hadoop 画出四个角色。想象白班文件在甲机上有副本，夜班文件在乙机上有副本。</p>
+<ol><li><strong>Client，客户端。</strong>准备代码、配置、输入输出路径和切片资料，提交作业。拿到作业编号后，可以据此查询进度。</li>
+<li><strong>JobTracker，作业管理者。</strong>知道哪些任务尚未安排，哪些机器有空位。它挑选合适的工作节点，让白班任务尽量在甲机执行，也跟踪失败并决定重试。</li>
+<li><strong>TaskTracker，工作节点上的管理进程。</strong>定期发送心跳，报告本机空位和任务进度，接收指令，在本机启动、监控或停止执行任务的进程。早期系统把可同时运行任务的名额叫作槽位（slot）。</li>
+<li><strong>Task，执行单位。</strong>MapTask 真的会打开输入、逐行执行映射。ReduceTask 则会取回属于自己的数据并逐组调用归约函数。一个工作节点可以先后承担很多任务。</li></ol>
+<p>设甲机刚做完白班的 Map，还没让下游拿齐结果就关机。心跳消失一段时间后，JobTracker 判定它不可用。先前只放在甲机本地盘的中间输出也可能读不到。框架可在别处根据原输入重做该任务，再通知下游去新位置领取。原始文件能从其他 HDFS 副本读取，是这条恢复路径的前提。</p>
+<p>顺着这件事画两组箭头。作业编号、进度、任务分配沿管理通道流动。报警记录从数据节点到 Map，再从 Map 所在机器到 Reduce，最终写回文件系统。让所有原始记录绕道 JobTracker 会把全场的读写压力集中到一处。</p>
+<aside class="margin"><b>读题先看版本</b>这一节的两个 Tracker 属于第一代。下一章会拆开集群资源管理和单个作业控制。见到 YARN，答案中的管理角色就要换成 ResourceManager、ApplicationMaster 和 NodeManager。Map 与 Reduce 的数据计算思路仍然可用。</aside>
+<details class="check"><summary>两台机器都各有白班文件的一个副本，要让两台都把这份计进日报吗？</summary><p>该文件在这里对应一个切片，只需要一个成功任务的结果。副本提供可替换的读入位置。即使为处理慢任务而额外启动一次尝试，框架也要选择有效的任务输出，避免把同一切片重复计入。代码自行往外部系统追加记录时还得另行去重。</p></details>
+</section>
+<section id="shuffle">
+<h2><span>04</span>十笔报警怎样在两端会合</h2><p class="flag">课件 7.3.3　Shuffle 两端的操作</p>
+<p>两台机器各自扫完记录后，白班手里是 <code>H S H H F</code>，夜班手里是 <code>S F F H F</code>。为了让两项 Reduce 任务并行工作，约定编号 0 的任务收 S，编号 1 的任务收 F 和 H。两个任务可以同时干活，因为彼此负责的键没有重叠。</p>
+<p>从 Map 输出到 Reduce 函数入口的准备工作，合起来叫 <strong>Shuffle</strong>。看图时先盯着白班的三个 H，再找夜班的一个 H。最后四个 H 在哪里第一次凑齐？切换到“先做局部求和”，再看一次它们是以几笔到达的。</p>
+<figure class="plate" id="mrboard"><figcaption>图 1　每个字母后面的数字是这笔包含的报警次数。上游有白班、夜班两个来源，下游按键分到两个目的地。先做局部求和时，跨任务传递的记录从 10 条降至 6 条。</figcaption></figure>
+<h3>Map 端先确定去向</h3>
+<p><strong>分区器</strong>（Partitioner）给每笔输出算一个编号。下游有两项任务时只能给 0 或 1。同一个分组里的记录必须拿到相同编号。两个不同的键可以同去一个编号，例如 F 与 H。任务收到它们后还会按键分组。</p>
+<p>常用做法是先用哈希函数把键映成整数，再把结果限制在编号范围内。教材题给出“非负整数键对 2 取余”，就把 10 和 14 送到 0，11 送到 1。实际 Hadoop 的默认分区器会使用键对象的哈希值，先去掉符号位再对分区数取余。字符串的哈希值与屏幕上的数值可能不同。后面的程序直接写明本例规则。</p>
+<p>Map 产生一笔就往网络送一笔，小数据也得付大量发送开销。常见实现先把键和值编码成字节，连同分区等信息放进内存缓冲区。达到触发条件，后台线程将其中一批记录按分区及键整理，写到本机磁盘。这次从缓冲区落到盘上的动作叫作<strong>溢写</strong>（spill）。</p>
+<div class="equation"><b>100 × 0.8 = 80</b><span>沿用课件数字，缓冲区容量 100 MB，触发比例 0.8。约到 80 MB 时可启动后台溢写。记录索引也占空间，这个乘积不能当作每个文件的精确大小。</span></div>
+<p>余下空间让 Map 有机会继续写。如果产生数据的速度一直高于落盘速度，写入也可能等候。任务结束时即使最后一批很小也要处理。多次溢写得到多个局部有序的片段，最后按分区和键把它们<strong>归并</strong>。可以想成两列各自排好序的字母，每次拿走两列开头中字母序靠前的那一个。</p>
+<h3>归并到底做了多少计算</h3>
+<p>故意把白班切成前两笔和后三笔。只看分区 1，第一段有 H，第二段排序后有 F、H、H。归并后得到 F、H、H、H。三笔 H 仍然在。若用户还指定了局部求和函数 <strong>Combiner</strong>，框架才有机会把三笔 H 缩成一笔 <code>(H, 3)</code>。归并保留有序性，局部求和改变记录形式。做题时要分别写出两步的输入与输出。</p>
+<table class="simple"><thead><tr><th>来源</th><th>去 0 的记录</th><th>去 1 的记录</th></tr></thead><tbody><tr><td>白班</td><td>S×1</td><td>F×1，H×3</td></tr><tr><td>夜班</td><td>S×1</td><td>F×3，H×1</td></tr></tbody></table>
+<p>上表假定每个 Map 内每个键恰好合成一笔。一台机器各有三种代号，因此各发三笔。程序要能承受完全不合、分批合、把先前的小计再合一次。这个约束稍后会让一种很自然的平均数算法露出破绽。</p>
+<h3>Reduce 端向多个来源取数</h3>
+<p>0 号任务分别从白班、夜班取分区 0，1 号任务从两处取分区 1。在典型 Hadoop 实现中，下游知道已完成 Map 的可取位置后就能开始复制。有的 Map 仍在跑，先完成的片段已经在路上。完整输入齐备并整理好以后，才进入用户的 reduce 函数处理各组。这样就能解释为什么监控页上 Map 还没到 100%，Reduce 的复制进度已经动了。</p>
+<p>取来的片段在内存或磁盘上归并。框架把连续的同键记录交给同一次函数调用。0 号处理 S 一组，1 号先处理 F 再处理 H。开启上表的局部合并，调用时可能看到下面这些值。</p>
+<pre><code>任务 0    S → [1, 1]    → S 2
+任务 1    F → [1, 3]    → F 4
+          H → [3, 1]    → H 4</code></pre>
+<p>两项 Reduce 任务，三次按键调用，通常写出两个结果文件。看单个分区，F 在 H 之前。先读 0 号文件再读 1 号文件，得到 S、F、H，整个结果并未按字母从小到大排列。若题目要求全局有序，还要设计跨分区的范围边界和输出顺序。</p>
+<details class="check"><summary>两个 Map、三个 Reduce，是六份完整数据沿网络传送吗？</summary><p>画一个两行三列的小表，每行是一项 Map 的输出，每列属于一个 Reduce。可能有六个分区片段，其中一些可能为空。每笔只进入所在行的一列。真正走网络的字节还取决于压缩、任务位置和重试。</p></details>
+</section>
+<section id="routing">
+<h2><span>05</span>亲手排查重复的 H</h2>
+<p>现场有人做了一个看似合理的优化，白班的结果都交给 0 号，夜班都交给 1 号。这样每台只需联系一个去处。先保留这个设置，检查两份输出。记录总数对不对？每个代号是否真的只有一行？</p>
+<figure class="plate" id="mrroutes">
+<div class="interactive">
+<fieldset><legend>这笔报警交给谁</legend><label><input checked="" name="mrroute" type="radio" value="source"/>按班次</label><label><input name="mrroute" type="radio" value="code"/>按代号</label><label><input name="mrroute" type="radio" value="all"/>全交给 0 号</label></fieldset>
+<label><input id="mrcombine" type="checkbox"/>各班先按代号求和</label>
+<p><label>白班又报了 <output id="mrextra">0</output> 次 H <input id="mrheat" max="30" min="0" type="range" value="0"/></label></p>
+<div id="mrrender"></div>
+<div class="controls"><button id="mraudit" type="button">核对日报</button><button class="quiet" id="mrreset" type="button">恢复现场</button></div>
+<p class="response" id="mrauditout" role="status"></p></div>
+<figcaption>图 2　按班次时，两份结果分别为 F 1、H 3、S 1 和 F 3、H 1、S 1。纸上练习可以给白班再添 20 个 H，比较三种规则下每个任务收到的记录数。</figcaption>
+</figure>
+<p>按班次分区，数字相加是 10，光看总数甚至察觉不到错误。真正破坏的是同键会合的条件。改成按代号后，三行结果都正确，可 0 号只处理两条原始记录，1 号要处理八条。若全交给 0 号，也能得到正确结果，另一项任务一直空闲。<strong>结果正确与工作均衡要分别检验。</strong></p>
+<p>再添 20 个 H，不做局部求和。0 号仍然收 2 条，1 号收 28 条。这种少数分区特别繁忙的现象叫<strong>数据倾斜</strong>。按代号，加到十个分区，所有 H 还是要会合。这里每个班各自先求和就很有效。若连一个 Map 内也重复很少，还可以把热门代号临时分成 H0、H1 等小组，第一轮按小组计数，第二轮去掉临时编号，按 H 合计。省掉最后一轮就又回到了重复行的问题。</p>
+<details class="check"><summary>为什么图 2 中 H 次数大涨，局部求和后传递的记录数却可以不变？</summary><p>白班原来已经有 H 这个键。新增 20 次使局部值从 3 变为 23，仍可用一笔表示。若 20 次都是此前没有的新键，就需要多传 20 笔。记录条数也不能直接等同于编码后的字节数。</p></details>
+</section>
+<section id="mean">
+<h2><span>06</span>平均数能不能先在本地算</h2>
+<p>现在工程师要看每次过热持续多久。白班三次 H 分别持续 2、4、6 秒，夜班那一次持续 20 秒。有人直接沿用局部合并，白班交出 4，夜班交出 20，最后得到 12 秒。你用四次记录自己算一遍。</p>
+<div class="equation"><b>(2 + 4 + 6 + 20) ÷ 4 = 8 秒</b><span>白班有三次观测。在两个平均数上各给一半权重，相当于把夜班那一次看得和白班三次加起来一样重。</span></div>
+<p>怎样既少传记录，又保住每次观测的分量？白班交 <code>(12, 3)</code>，夜班交 <code>(20, 1)</code>。两个位置依次表示总秒数、次数。收到两对数时，第一列相加得 32，第二列相加得 4，最后才除。更妙的是，原始 2 秒也可以写成 <code>(2, 1)</code>。于是原始记录与局部结果有同一种形状。</p>
+<figure class="plate" id="mrmean"><div class="interactive">
+<p>把四次观测重新分给两个任务。点数字可以把它交给另一边。</p>
+<div class="controls" id="mrseconds"><button type="button">2 秒</button><button type="button">4 秒</button><button type="button">6 秒</button><button type="button">20 秒</button></div>
+<div id="mrmeanrows"></div><p aria-live="polite" class="response" id="mrmeanout"></p>
+<button class="quiet" id="mrmeanreset" type="button">恢复三次与一次</button>
+</div><figcaption>图 3　按 2、4 和 6、20 分成两批，两批均值分别为 3、13，再平均恰好为 8。改回三次与一次，这个算法就失效了。</figcaption></figure>
+<p>检验局部运算时，把一堆记录任意拆开，再改变中间结果合并的先后顺序。最终答案都应与直接归约相同。整数求和与最大值在数值范围内满足这种要求。平均数用总和与个数合并也满足。要输出的形状一旦变成单个平均值，就无法从它还原这一批有多大。</p>
+<details class="check"><summary>每批各输出一个中位数，再取这些中位数的中位数呢？</summary><p>把九个数分为 <code>[1,2,100]</code>、<code>[3,4,101]</code> 和 <code>[5,6,102]</code>。局部中位数为 2、4、6，合起来得到 4。九个数从小到大排，第五个是 5。即使每批等长，这种压缩仍丢失了排序信息。</p></details>
+</section>
+<section id="algebra">
+<h2><span>07</span>题目换了，怎样重新设计键</h2>
+<p>计数只取用了记录的一小部分。真实报警表可能含有设备编号、报警类型、发生时刻和持续秒数。接到新问题，先写一行期望输出，再反推要让哪些记录在同一组里相遇。</p>
+<h3>筛掉、取列、去重</h3>
+<p>“找出持续超过 10 秒的报警”要检查每一行的时长，留下符合条件的行。在关系代数里叫<strong>选择</strong>。“只看设备编号和类型”要从每行拿走两列，叫<strong>投影</strong>。单纯筛行和取列可以只做 Map，把 Reduce 数量设为零。若按关系代数的集合含义还要消除重复，就用保留下来的整对字段当键，每组只写一次。</p>
+<p>比较两天的故障设备集合也有类似办法。以设备为键，值里写明来自昨天或今天。某设备只要出现就输出，得到并集。两种标记都出现才输出，得到交集。只有昨天的标记才输出，得到“昨天有、今天没有”的差集。一天内报很多次都不能冒充另一天的证据。</p>
+<h3>让维修记录找到设备所在的车间</h3>
+<p>报警表只写设备号与报警代号，另一张登记表记录设备号与车间。两张表只有设备号这一列同名。按这个共同列，把能配对的行接到一起，同时只保留一列设备号，就是这里的自然连接。</p>
+<pre><code>报警表    17 H     17 S     21 F
+登记表    17 东区  21 西区  35 北区</code></pre>
+<p>Map 读报警表时发 <code>(17, [报警,H])</code> 等记录，读登记表时发 <code>(17, [登记,东区])</code>。用来源标签把组内的两类值区分开。Reduce 收到设备 17 的两笔报警和一条登记，配出 <code>(17,H,东区)</code> 和 <code>(17,S,东区)</code>。设备 21 配一行。设备 35 缺少另一侧，在这次内连接中不产生结果。</p>
+<p>如果 17 在登记表里有两个位置，两个报警各能配两个位置，会得到四行。除了承担计算量，还要先确认业务是否允许这种一对多。若位置随时间变化，应加上有效时间条件，避免把搬迁前的报警算进新车间。</p>
+<h3>把一次矩阵乘法写成按行求和</h3>
+<p>两个车间各有三种报警。把 F、H、S 的次数固定按此顺序排成一行，东区为 <code>[2,1,0]</code>，西区为 <code>[0,3,2]</code>。三种报警每次分别扣 5、4、1 分。把两行上下排好就得到一个两行三列的矩阵，三个扣分数按列号组成向量。</p>
+<p>假定扣分向量很小，每个 Map 都能查到。读一项非零记录 <code>(车间, 列号, 次数)</code>，按列号找到单次扣分，发出 <code>(车间, 次数 × 单次扣分)</code>。东区送来 10、4，西区送来 12、2。Reduce 各自加出 14。两行分数相等，仍要各占一行。若有一行全零而输入又省略所有零项，需要额外提供车间清单才能输出零分行。</p>
+<details class="check"><summary>向量也大到每台机器都放不下，第一轮该用什么键？</summary><p>第一轮用列号。让矩阵中的一项与对应权重在同一处配对，计算乘积，保留行号。第二轮改用行号，把跨列的乘积相加。列号解决找权重，行号解决归属。这两个要求通常要分别组织数据。</p></details>
+</section>
+<section id="program">
+<h2><span>08</span>把十条报警写进 Hadoop</h2>
+<p>本例是一个缩小的 WordCount。把每个以空白隔开的代号看成一个词，读一词发一笔。即使暂时没有安装 Hadoop，也能对着图 1 核对程序中每次 <code>write</code> 的左右两项。</p>
+<p>Mapper 后尖括号里的四个类型依次是输入键、输入值、输出键、输出值。<code>LongWritable</code> 包装 64 位整数，<code>Text</code> 包装可传输的文字。参数 <code>ctx</code> 是任务与框架交接记录的上下文。<code>StringTokenizer</code> 会跳过分隔用的空白，空行发出零笔。把以下内容保存为 <code>AlarmCount.java</code>。</p>
+<pre><code>import java.io.IOException;
+import java.util.StringTokenizer;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.io.*;
+import org.apache.hadoop.mapreduce.*;
+import org.apache.hadoop.mapreduce.lib.input.FileInputFormat;
+import org.apache.hadoop.mapreduce.lib.output.FileOutputFormat;
+
+public class AlarmCount {
+  public static class Emit extends
+      Mapper&lt;LongWritable, Text, Text, LongWritable&gt; {
+    public void map(LongWritable start, Text line, Context ctx)
+        throws IOException, InterruptedException {
+      StringTokenizer words = new StringTokenizer(line.toString());
+      while (words.hasMoreTokens()) {
+        ctx.write(new Text(words.nextToken()), new LongWritable(1));
+      }
+    }
+  }
+
+  public static class Route extends Partitioner&lt;Text, LongWritable&gt; {
+    public int getPartition(Text key, LongWritable v, int count) {
+      if (count == 1) return 0;
+      return key.toString().equals("S") ? 0 : 1;
+    }
+  }
+
+  public static class Add extends
+      Reducer&lt;Text, LongWritable, Text, LongWritable&gt; {
+    public void reduce(Text key, Iterable&lt;LongWritable&gt; values,
+                       Context ctx)
+        throws IOException, InterruptedException {
+      long sum = 0;
+      for (LongWritable v : values) sum += v.get();
+      ctx.write(key, new LongWritable(sum));
+    }
+  }
+
+  public static void main(String[] args) throws Exception {
+    Job j = Job.getInstance(new Configuration(), "alarms");
+    j.setJarByClass(AlarmCount.class);
+    j.setMapperClass(Emit.class);
+    j.setPartitionerClass(Route.class);
+    j.setCombinerClass(Add.class);
+    j.setReducerClass(Add.class);
+    j.setNumReduceTasks(2);
+    j.setOutputKeyClass(Text.class);
+    j.setOutputValueClass(LongWritable.class);
+    FileInputFormat.addInputPath(j, new Path(args[0]));
+    FileOutputFormat.setOutputPath(j, new Path(args[1]));
+    System.exit(j.waitForCompletion(true) ? 0 : 1);
+  }
+}</code></pre>
+<p>沿着 H 看一次。<code>Emit</code> 见一次发 1，<code>Route</code> 让所有 H 去 1 号。<code>Add</code> 每次进入一组先把 sum 归零，再读每一笔里的数。即使收到的是白班预先加好的 3，也会加 3。若把循环体写成 <code>sum++</code>，局部合并一发生，最后就只数了送来的小计有几笔。</p>
+<p>以下在装好 JDK、命令行已配置好 Hadoop 和 HDFS 的 Linux 环境执行。选一个空的本机工作目录，并确认 HDFS 工作目录下还没有同名的 <code>alarm-in</code> 和 <code>alarm-out</code>。第一组命令准备两个文件并上传，第二组编译、装包、提交并查看分区结果。</p>
+<pre><code>printf 'H S H\nH F\n' &gt; day.txt
+printf 'S F F\nH F\n' &gt; night.txt
+hdfs dfs -mkdir alarm-in
+hdfs dfs -put day.txt night.txt alarm-in/
+
+mkdir classes
+javac -cp "$(hadoop classpath)" -d classes AlarmCount.java
+jar cf alarms.jar -C classes .
+hadoop jar alarms.jar AlarmCount alarm-in alarm-out
+hdfs dfs -ls alarm-out
+hdfs dfs -cat 'alarm-out/part-r-*'</code></pre>
+<p>在 <code>part-r-00000</code> 里找 S 2，在 <code>part-r-00001</code> 里找 F 4 和 H 4。默认文本输出把键与值用制表符隔开。重跑时给第二个参数换一个新目录名，例如 <code>alarm-out-v2</code>。默认文件输出格式会检查目标目录是否已存在，以免混写旧结果。</p>
+<details class="check"><summary>作业跑成功了，如何判断是不是少读了夜班？</summary><p>先用 <code>hdfs dfs -ls alarm-in</code> 确认文件在输入目录里，再核对作业计数器。这个例子 Map 输入记录应有 4 条、输出 10 条，最后三个组。只有白班时，Map 输入 2 条，输出 5 条，最后仍有三个组。光看行数分不出来。启用 Combiner 后，送进 Reduce 的记录数可以变化。</p></details>
+</section>
+<section id="practice">
+<h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-07-1"><h3>1. 任务、记录和空行各算几次</h3>
+<p>两个未压缩文本文件各有一个切片。甲文件内容为 <code>F H\n\nH\n</code>，乙为 <code>S S F\n</code>。这里每个 <code>\n</code> 表示一个换行字节。沿用本章 Java 程序。列出 Map 输入的键、两类函数的调用次数、两份结果。关闭局部合并。</p>
+<details><summary>查看推导与自查</summary><p>甲文件位置 0、1、2 为 F、空格、H，位置 3、4 连续两个换行，第二个换行代表空行。第三行从 5 开始。甲的输入键为 0、4、5，乙的键为 0。文件尾的正常换行没有在最后另造一条记录。</p><p>两个 Map 任务内一共调用四次 map。四行分别发出 2、0、1、3 笔。0 号交给 reduce 一组 S，输出 S 2。1 号交两组，输出 F 2、H 2。reduce 调用三次。检查三项计数和等于 6，空行能触发读取却没输出词。</p></details></article>
+<article class="problem" id="task-07-2"><h3>2. 写出两次溢写和最后一次归并</h3>
+<p>一项 Map 依次发出非负整数键 7、4、3、4、5、2、7，每个值为 1。分区号为键除以 2 的余数。人为约定每四条溢写一次，结束时处理尾批。先不合并，再假定只在各批内部按键求和。各画一张最终发送表。</p>
+<details><summary>查看推导与自查</summary><p>首批分区 0 为 4、4，分区 1 为 3、7。尾批分区 0 为 2，分区 1 为 5、7。各按键排列后归并，0 号收到 2、4、4，1 号收到 3、5、7、7，每个值都是 1。</p><p>只做批内求和，0 号收到 <code>(2,1),(4,2)</code>，1 号仍收到四笔，因为两笔 7 跨批。总计从 7 笔降到 6 笔。再允许跨批局部合并才可能降到 5 笔。两个方案最后 4 与 7 的计数都应为 2。</p></details></article>
+<article class="problem" id="task-07-3"><h3>3. 只丢了中间文件，哪些任务要重算</h3>
+<p>甲机已完成 Map A，乙机已完成 Map B。Reduce 0 取齐两边的片段，Reduce 1 只取到了 B 的片段。甲机磁盘突然失效。输入仍完好，乙和两项 Reduce 的机器都正常。最少必须补出什么数据？谁能发现并组织重试？</p>
+<details><summary>查看推导与自查</summary><p>画两行两列，唯一还未交付且原件已丢的是 A 发给 1 的片段。已经到 0 的片段不含 1 的键，不能拿来替代。框架通常以完整任务为重试单位，从原切片重新执行 A，给 1 新的可读位置。</p><p>第一代中甲的 TaskTracker 停止上报，或者下游多次抓取失败，JobTracker 得到失败证据再调度。原始输入有副本，B 的输出仍在，题设没有提供要求重做 B 的理由。不要把“缺一片”和“只会执行几行 map”混为一谈。</p></details></article>
+<article class="problem" id="task-07-4"><h3>4. 平均维修时长里混进了空值</h3>
+<p>甲站上传两次维修，耗时分别为 8 分钟、未知。乙站上传三次，分别为 1、3、4 分钟。求有明确记录的平均时长，同时给出缺失条数。设计一个能重复合并的值，给出每个站的结果。</p>
+<details><summary>查看推导与自查</summary><p>把每条记录表示成三元组（已知分钟数，已知次数，缺失次数）。已知 8 发 <code>(8,1,0)</code>，未知发 <code>(0,0,1)</code>。甲得到 <code>(8,1,1)</code>，乙得到 <code>(8,3,0)</code>。</p><p>三列分别加到 <code>(16,4,1)</code>，均值为 4 分钟，缺失 1 次。把未知当零分钟会给出 3.2。若一组全未知，应标明无可计算数据，保留缺失次数，避免除以零。</p></details></article>
+<article class="problem" id="task-07-5"><h3>5. 两张表连起来怎么多了两行</h3>
+<p>三笔检测分别来自设备 P、P、Q，登记表有 P 的两条维护合同、Q 的一条、R 的一条。按设备号内连接，要求一行表示一次检测匹配一份合同。画出各组来源和输出行数。若只问哪些检测有合同，还要保留所有配对吗？</p>
+<details><summary>查看推导与自查</summary><p>P 组检测 2 条、合同 2 条，各自配对得到 2 × 2 = 4 行。Q 组是 1 × 1 = 1 行。R 组没有检测，贡献零行。总数 5 比 3 多两行，来源是 P 有多个合法匹配。</p><p>只判断是否存在合同时，给每个设备保留是否存在的标志，再输出该设备原有的每条检测一次，得到三条。若先按设备把检测本身去重，会把 P 的两次真实检测误删一次。</p></details></article>
+<article class="problem" id="task-07-6"><h3>6. 八台机器中有一台一直在忙</h3>
+<p>一千万条记录里有八百万条的键都是 H。每条送往下游的中间记录按 20 字节计。八个分区，关闭局部合并。有人说增加到十六个分区，最重分区一定能轻一半。请给出数量上的判断，再设计一个能核对的两轮方案。</p>
+<details><summary>查看推导与自查</summary><p>只要保持按 H 聚到一处，最重分区至少接收 8,000,000 × 20 = 160,000,000 字节，其他键还可能与 H 同区。十六个分区也绕不过这个下限。这里按逻辑中间数据算，不含压缩和网络重试。</p><p>若每条有分散良好的事件编号，可以对编号求余给 H 加四种临时后缀。让四种后缀去不同分区，第一轮各数各的，理想情况下每组约两百万条。第二轮去后缀按 H 求和。核对 H 共八百万、所有键总和一千万，并留意事件编号与时间或设备规律相关时分布可能仍然不均。</p></details></article>
+
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 7 章，印刷页 134–156。重点对照课件第 13、16、25 页的架构、流程和 Shuffle。</p>核对文本行键与切片，可读 <a href="https://hadoop.apache.org/docs/current/api/org/apache/hadoop/mapreduce/lib/input/TextInputFormat.html">TextInputFormat 接口说明</a>。缓冲区和触发比例见 <a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-mapreduce-client/hadoop-mapreduce-client-core/mapred-default.xml">Hadoop 3.3.6 作业参数</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频中词频和 Shuffle 可连续观看，课件侧重第一代角色、阶段与手推。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=1&amp;t=0">P1　00:00</a></td><td>MapReduce 的任务模型</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=2&amp;t=92">P2　01:32</a></td><td>从一行文本变成键值对</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=2&amp;t=180">P2　03:00</a></td><td>同键为什么要去同一处</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=3&amp;t=323">P3　05:23</a></td><td>从 Map 到分区与溢写</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=3&amp;t=448">P3　07:28</a></td><td>从归并到 Reduce</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=4&amp;t=0">P4　00:00</a></td><td>作业运行模式</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bZ421p77B/?p=5&amp;t=139">P5　02:19</a></td><td>从提交记录找到作业</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1TS411A75R/?p=5&amp;t=221">P5　03:41</a></td><td>Mapper 的输入输出</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://hadoop.apache.org/docs/stable/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html">MapReduce 教程</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="06.html"><small>上一章</small>云数据库与 UMP</a><a href="08.html"><small>下一章</small>YARN 与架构演进 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html" aria-current="page"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="07.js?v=2"></script>
+</body></html>

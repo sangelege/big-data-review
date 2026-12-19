@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="五台中继设备在做一次传输试验。实验员知道每条单向线路的耗时，想从 A 发出一个小数据包，算出它最早能到达其余各点的时间。D 明明和 A 直连，为什么还要等别的设备报来路线，才能知道最快要多久？">
+<title>图计算与 Pregel · 直达要 11 毫秒，绕三段却只要 5 毫秒 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="13.css?v=2">
+</head>
+<body data-chapter="13" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 13 章　图计算与 Pregel</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 13 章　图计算与</a>
+<a href="#network"><i>01</i><span>把线路表读成一张图</span></a>
+<a href="#superstep"><i>02</i><span>把计算交给每个顶点</span></a>
+<a href="#shortest"><i>03</i><span>第一次到达 D，先别停</span></a>
+<a href="#program"><i>04</i><span>把顶点规则写成能运行的实验</span></a>
+<a href="#workers"><i>05</i><span>顶点很多，机器却只有两台</span></a>
+<a href="#signals"><i>06</i><span>给一个点合并，给所有点汇报</span></a>
+<a href="#matching"><i>07</i><span>同一套消息机制，怎样安排不冲突的检修</span></a>
+<a href="#rank"><i>08</i><span>从最短路走到 PageRank</span></a>
+<a href="#comparison"><i>09</i><span>同一轮排名，换一种执行方式</span></a>
+<a href="#practice"><i>10</i><span>独立练习</span></a>
+<a href="#references"><i>11</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 13 章　/　图计算与 Pregel</p><h1>直达要 11 毫秒，绕三段却只要 5 毫秒</h1>
+<p class="lead">五台中继设备在做一次传输试验。实验员知道每条单向线路的耗时，想从 A 发出一个小数据包，算出它最早能到达其余各点的时间。D 明明和 A 直连，为什么还要等别的设备报来路线，才能知道最快要多久？</p></div>
+<section id="network">
+<h2><span>01</span>把线路表读成一张图</h2>
+<p>先约定实验条件。每条线路的耗时固定，已经包含本次传输需要考虑的处理时间。沿一条路径走，经过的耗时直接相加，不考虑线路拥塞。目标是比较不同路径的代价。我们稍后用好几轮计算找答案，计算的轮数与包在实际线路上走了多少毫秒要分开记录。</p>
+<table class="simple"><thead><tr><th>出发设备</th><th>可以到达的下一台</th><th>分别耗时</th></tr></thead><tbody><tr><td>A</td><td>B、C、D</td><td>8、2、11 毫秒</td></tr><tr><td>B</td><td>D</td><td>2 毫秒</td></tr><tr><td>C</td><td>B、D</td><td>1、6 毫秒</td></tr><tr><td>D</td><td>E</td><td>1 毫秒</td></tr><tr><td>E</td><td>没有出线</td><td>—</td></tr></tbody></table>
+<p>在纸上写下 A、B、C、D、E。每台设备画成一个点，每条线路从出发点向接收点画一根箭头，再把耗时写在箭头旁边。我们刚刚定义了一张<strong>有向带权图</strong>。设备叫顶点（Vertex），线路叫边（Edge），数字叫边权（Weight）。用 <code>G = (V, E)</code> 记一张图，V 表示顶点集合，E 表示边集合。后文单独说设备 E 时指末端那台机器。</p>
+<p>数一数。A 有三条箭头出去，出度为 3，没有箭头进来，入度为 0。D 收到 A、B、C 三条入边，只有往 E 的一条出边。把每台机器的出度相加是 7，入度相加也是 7。每条边有一个起点和一个终点，这提供了画完图后的第一项核对。</p>
+<p>从 A 到 D 可以直走，代价 11。经 B 是 8 + 2 = 10。经 C 是 2 + 6 = 8。沿 A → C → B → D 则是 2 + 1 + 2 = 5。选择最少的边会选中直达，选择耗时最小的路径却会多走两段。图上的“距离”要先约定单位。</p>
+<h3>把图存入内存</h3>
+<p>一种方法是建一张五行五列的表，行表示出发点，列表示到达点。只要知道两个编号，就能去对应格子查有没有直达边。这里用短横线表示无边。将来即使出现耗时为 0 的边，仍能和无边区分。</p>
+<table class="simple"><thead><tr><th>从 / 到</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead><tbody><tr><th>A</th><td>—</td><td>8</td><td>2</td><td>11</td><td>—</td></tr><tr><th>B</th><td>—</td><td>—</td><td>—</td><td>2</td><td>—</td></tr><tr><th>C</th><td>—</td><td>1</td><td>—</td><td>6</td><td>—</td></tr><tr><th>D</th><td>—</td><td>—</td><td>—</td><td>—</td><td>1</td></tr><tr><th>E</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr></tbody></table>
+<p>这叫<strong>邻接矩阵</strong>。有 n 个顶点就要留 n² 个格子。若有一百万个顶点，每格仅用 4 字节，仍需四万亿字节。假如平均每个点只有七条出边，绝大部分格子都闲着。</p>
+<p>另一种方法就像开头的线路表，给每个顶点保留一个出边列表。C 只记 <code>[(B,1), (D,6)]</code>。这种<strong>邻接表</strong>用顶点入口加实际存在的边记录表达关系。上例需要一百万个入口和约七百万条边记录。真实占用还得看编号、权重、索引和存储方式。遍历 C 可以通知的对象，顺着它的列表读两项就够了。</p>
+<details class="check"><summary>从 D 出发还能沿最短路线倒回 A 吗？</summary><p>查矩阵的 D 行，能去的只有 E。E 行没有出边。A 到 D 的代价虽已求出，却不能把箭头反过来使用。若实际线路双向可达，也要说明两个方向的代价是否相同，再建对应的边。</p></details>
+</section>
+<section id="superstep">
+<h2><span>02</span>把计算交给每个顶点</h2>
+<p>五台设备可以把所有路径列完。若每台平均有十种下一跳，只展开前六段，沿途就可能出现上百万条候选走法，还有许多路径重复经过相同地点。我们试着让每个点只记一个数，<strong>目前知道的从 A 到自己的最小耗时</strong>。算到一半时，这个数还可以继续变小。</p>
+<p>为什么记最小值就够了？假设已经找到两条到 B 的路线，分别耗时 8 和 3。两条从 B 往后都可以再走 B → D。加上同样的 2，得到 10 和 5。较慢的前半段接上同一段后缀永远不会反超。在本题固定、可相加的耗时条件下，保留更小的前缀足以求最短距离。</p>
+<h3>一份程序，让每个点都能执行</h3>
+<p>先把每个点的距离写成 ∞，表示还没有找到到达它的路线。第 0 轮给源点 A 一个 0。A 看自己的出边，把 <code>0 + 8</code> 发给 B，把 <code>0 + 2</code> 发给 C，把 <code>0 + 11</code> 发给 D。消息的意思是“沿我这条路，你可以在这个时间到达”。</p>
+<p>接收者用同一条规则计算。取上轮发给自己的所有候选值中的最小值，若它比纸面上记着的数更小，就更新并沿出边报出新的候选。若没有变好，旧路径已经通知过邻居，重复发送只会让下一轮多做工作。</p>
+<div class="equation"><b>新距离 = min（旧距离，本轮收到的候选值）</b><span>沿边 u → v 发送的候选值 = u 更新后的距离 + 这条边的权重。没有新消息且没有其他工作时，保留原距离。</span></div>
+<p>这种从单个顶点的角度描述计算的方式，叫作<strong>以顶点为中心</strong>的计算。Pregel 把一次共同推进称作一个<strong>超步</strong>（Superstep）。每个活跃顶点能读取自己的状态和上个超步发来的消息，修改状态，发出供下一个超步处理的消息。这里按线路发送，原始模型也允许向知道编号的其他顶点发消息。</p>
+<p>同一超步中的 B 和 C 可以并行。即使 C 所在机器特别快，算出给 B 的 3，B 也要到下一超步才处理这条消息。所有工作者到达共同边界、确保本轮所需通信已安排妥当，再一起进入下一步。这道同步边界叫<strong>屏障</strong>。这种组织方式属于整体同步并行模型（BSP）。</p>
+<details class="check"><summary>在一台电脑上用循环模拟，为何要准备两个收件箱？</summary><p>一个只取本轮输入，一个只装发往下一轮的内容。若边读边把新消息写回正在扫描的列表，恰好排在后面的点可能在本轮就继续传下去。改变遍历顺序就会改变第几轮到达，破坏同步模型。两份收件箱轮换可以把时间边界写清楚。</p></details>
+</section>
+<section id="shortest">
+<h2><span>03</span>第一次到达 D，先别停</h2>
+<p>看图前先做一个预测。D 第一轮就会听到 A 直达需要 11。假如这时马上告诉 E“最早 12”，以后还有机会改口吗？试着盯住 D 圆圈里的数字，再把视线移到它发出的消息。</p>
+<figure class="plate" id="gpath"><figcaption>图 1　点内是当前最早时间，边旁是固定耗时。彩色边表示本轮沿它发送了新候选，下一轮才使用。切换分支可观察 C 到 B 的线路暂时不可用时，最快路线怎样变化。</figcaption></figure>
+<table class="simple"><thead><tr><th>超步</th><th>本轮变小的距离</th><th>送往下一轮</th></tr></thead><tbody><tr><td>0</td><td>A 取 0</td><td>B 收 8，C 收 2，D 收 11</td></tr><tr><td>1</td><td>B 8，C 2，D 11</td><td>B 收 3，D 收 10 与 8，E 收 12</td></tr><tr><td>2</td><td>B 3，D 8，E 12</td><td>D 收 5，E 收 9</td></tr><tr><td>3</td><td>D 5，E 9</td><td>E 收 6</td></tr><tr><td>4</td><td>E 6</td><td>没有新消息</td></tr></tbody></table>
+<p>第 1 轮的 B 只知道 8，所以沿 B → D 报出 10。C 同时算出了到 B 可以只花 3。第 2 轮，D 在 11、10、8 中选 8，刚学到更快路线的 B 才能发出 3 + 2 = 5。第 3 轮 D 才看见这个 5。此时 E 使用的还是前一轮 D 发出的 9。再走一步，E 才更新成 6。</p>
+<p>若还希望还原路径，就让每条消息同时携带发送者，接受更优候选时把它记成前驱。E 的 6 来自 D，D 的 5 来自 B，B 的 3 来自 C，C 的 2 来自 A。沿前驱追到源点，再倒过来读，得到 A → C → B → D → E。</p>
+<h3>为什么这一次终于能停</h3>
+<p>从超步 0 出发，源点自己的距离已经确定。第 1 步能考虑一条边的路径。若经过第 k 步已经考虑过最多 k 条边的路径，再添一条出边，相应候选就能在第 k + 1 步被比较。没改进的点可以不再重复传送，因为它的最佳前缀早已向外传过。</p>
+<p>在这个正权图中，反复绕回同一点只会增加耗时，最短路线无须重复经过顶点。五个顶点的简单路径最多走四条边。第 4 步末 E 没有出边，不再产生消息。本图恰好可以在这里结束。其他图即便距离已经稳定，也可能还得消化一轮没带来改进的候选。</p>
+<p>顶点调用 <code>VoteToHalt()</code> 表示自己暂时没有工作，后续消息还能唤醒它。Pregel 的正常全局终止条件是所有顶点都已停止活动，同时没有待投递给下一超步的消息。第 1 步末，哪怕刚处理完的点都投了停止票，仍有四封消息等着下一轮，计算不能结束。</p>
+<details class="check"><summary>如果只求 A 到 D，能在第 2 步末看到 8 时就结束吗？</summary><p>仍有一份到 D 的候选 5 在途中。先到 11、再降到 8 都只给出目前已知的可行上界。按跳数同步推进的模型没有保证最早到达的候选代价最小。若改成每条边代价都为 1，较少跳数才直接代表较小代价。</p></details>
+</section>
+<section id="program">
+<h2><span>04</span>把顶点规则写成能运行的实验</h2>
+<p>下面用普通 Python 3 模拟同步超步。输入表里每个顶点都有一行，E 虽然没有出边也要保留，才能保存它的距离。字典 <code>mail</code> 把接收者映到它本轮能读到的候选列表。第 0 步给源点的 0 相当于一封启动消息。</p>
+<pre><code>graph = {
+    "A": [("B", 8), ("C", 2), ("D", 11)],
+    "B": [("D", 2)],
+    "C": [("B", 1), ("D", 6)],
+    "D": [("E", 1)],
+    "E": []
+}
+dist = {v: float("inf") for v in graph}
+prev = {}
+mail = {"A": [(0, None)]}
+step = 0
+while mail:
+    later = {}
+    for v, offers in mail.items():
+        best, parent = min(offers, key=lambda pair: pair[0])
+        if best &gt;= dist[v]:
+            continue
+        dist[v] = best
+        prev[v] = parent
+        for target, weight in graph[v]:
+            packet = (best + weight, v)
+            later.setdefault(target, []).append(packet)
+    print(step, dist, later)
+    mail = later
+    step += 1
+
+end = "E"
+if dist[end] == float("inf"):
+    print("没有可达路径")
+else:
+    route = []
+    while end is not None:
+        route.append(end)
+        end = prev[end]
+    print(route[::-1])</code></pre>
+<p>先不要急着改图。找到输出里编号 1 的那行，查看发给 D 的两项，应有 <code>(10,"B")</code> 和 <code>(8,"C")</code>。再找编号 2，D 的距离已经是 8，下一轮收件箱却含有 <code>(5,"B")</code>。跟踪这两个变量比只核对最后一行更容易发现提前使用消息的问题。</p>
+<p>接着去掉 C 列表里的 <code>("B",1)</code>，从头运行。B 保持 8，D 最好经 C 用 8，E 用 9。再尝试清空 D 的出边，E 就会一直是 ∞。如果修改边之后沿用上一次的 dist，旧的 6 不会自动变成更大的 9，因为这里的更新规则只接受更小值。线路删除或涨价要重新求解，或使用专门处理这类变动的算法。</p>
+<h3>对照 Pregel 的 C++ 接口</h3>
+<p>原始 Pregel 程序把每个顶点执行的逻辑放进 <code>Compute</code>。顶点类型通常要说明顶点值、边值和消息值的类型。这里三者都可用整数表示，若要恢复路径则把消息改成“距离、发送者”。下段是接口风格的伪代码，省略了具体迭代器声明和数值溢出检查。</p>
+<pre><code>Compute(收到的消息):
+    候选 = 若为初始超步的源点，取 0，否则取无穷
+    遍历收到的每条消息，取较小候选
+    如果 候选 小于当前保存的距离:
+        用 MutableValue 更新本顶点距离
+        遍历本顶点每一条出边:
+            SendMessageTo(目标, 候选 + 边权)
+    VoteToHalt()</code></pre>
+<p>框架负责从输入中创建顶点、分发分区，最终由输出模块保存顶点编号与结果。若输入只列边，必须考虑孤立点和只作为终点出现的点如何进入顶点集合。拓扑也可以变化，例如请求添加边、删除失效顶点。分布式修改还要考虑两个工作者同时修改同一对象时的冲突，并按框架规定的生效时机让下一步看见一致的图。</p>
+<aside class="margin"><b>换到 GraphX 时</b>Spark GraphX 提供 Pregel 的一种变体。它把更新顶点、沿边构造消息、合并发往同一目标的消息分开。消息函数能看到边两端的属性，通信受图中边的约束。读接口时先确认由哪里构造消息、能发给谁，再套用本章的轮次推演。</aside>
+</section>
+<section id="workers">
+<h2><span>05</span>顶点很多，机器却只有两台</h2>
+<p>这里有两张不同的图。A 到 E 属于要分析的线路图，边上的毫秒数是输入数据。真正执行算法的是工作进程，它们也可能分布在有网络连接的多台计算机上。若把 A、C 放在同一个进程里，A 到 C 的耗时仍为 2 毫秒。变化的是两者传递候选时，计算程序有机会利用本机通信。</p>
+<p>在 Pregel 的组织方式中，图被分成若干分区，每个 <strong>Worker</strong> 管理若干分区及其中的顶点状态、出边和消息。<strong>Master</strong> 协调分区分配、超步推进和故障恢复。一个 Worker 可以管理成千上万个顶点。顶点编号相邻，不代表它们一定在同一 Worker。</p>
+<h3>小心区分三种数量</h3>
+<p>整张图只有七条边。可 D 在第 1、2、3 步都改进了自己，每次都向 E 报一次，D → E 一条边就产生三条候选消息。把图 1 从头累计，A 发 3 条，B 发 2 条，C 发 2 条，D 发 3 条，E 没有发送，一共 10 条。这里没有算最初唤醒 A 的 0。</p>
+<p>十条消息中，只有发送者与接收者分在不同 Worker 的那些，才需要跨工作进程传递。即便跨了进程，还可能打包成同一个网络请求。边的条数、逻辑消息数、真正的网络包数不能互换。</p>
+<figure class="plate" id="gpartition">
+<div class="interactive">
+<p>甲最多放三个点，乙最多放两个点。先选甲中的一点，再选乙中的一点来交换。试着让跨工作进程的消息尽量少。</p>
+<div class="gsides"><div><b>工作进程甲</b><div id="gleft"></div></div><div><b>工作进程乙</b><div id="gright"></div></div></div>
+<p id="gcross"></p><p class="response" id="gtip" role="status"></p>
+<div class="controls"><button id="gtest" type="button">检查是否最少</button><button class="quiet" id="grevert" type="button">撤销交换</button><button class="quiet" id="ghome" type="button">恢复初始</button></div>
+</div><figcaption>图 2　使用完整线路图，关闭消息合并。若甲放 A、C、D，乙放 B、E，跨界消息来自 A → B、C → B、B → D、D → E，分别为 1、1、2、3 条。共有十种不同的分法，可以在纸上逐一验证。</figcaption>
+</figure>
+<p>把常常通信的点放在一起，可以减少跨机传输。若恰好把所有出边特别多的点也放在一起，本机处理时间可能变得过长。屏障要等最慢一方，因此设计分区还要比较每轮有多少活跃顶点、扫描多少边、要暂存多少消息。总量平衡也不代表每轮平衡。</p>
+<details class="check"><summary>甲放 A、B、C 时，跨界有几条边、几条消息？</summary><p>跨出去的边是 A → D、B → D 和 C → D。它们分别发送 1、2、1 条候选，合计四条。D 给 E 的三条都在乙内部。若不考虑容量，全部放到一台机器能消除跨机消息，却也会失去分散计算和内存压力的机会。</p></details>
+</section>
+<section id="signals">
+<h2><span>06</span>给一个点合并，给所有点汇报</h2>
+<p>第 1 步末 D 收到两条待处理候选，来自 B 的 10 和来自 C 的 8。D 下一步只会取最小值。假如两个发送者恰好由同一进程管理，在发走前先保留 8，D 得到的答案会变吗？</p>
+<p>设 D 的旧值为 11。逐个取小得到 <code>min(11,10,8) = 8</code>。发送端先算 <code>min(10,8)</code> 再交给 D，结果相同。负责对<strong>同一目标</strong>的候选做这种压缩的组件叫 <strong>Combiner</strong>。实际中它可以只处理消息的一部分，也可能完全不运行。算法必须允许不同的合并批次和到达次序。若还要保留前驱，压缩距离时要连同对应的发送者一起留下。</p>
+<p>换一个要求。现在想知道这一超步全图有几个顶点更新。所有变小的顶点各贡献 1，把全场的贡献求和。这个面向全局的机制叫 <strong>Aggregator</strong>。系统可以先做本机汇总，再合成全局量，供下一超步使用。在图 1 五个超步中，更新顶点数依次为 1、3、3、2、1。最后一轮 E 仍更新了，却没发消息。更新数和下一轮消息数也各有用途。</p>
+<h3>半轮算到一半，工作进程突然停止</h3>
+<p>假定第 2 步结束时做了完整检查点。已经确定的临时距离是 <code>A=0, B=3, C=2, D=8, E=12</code>。请别合上笔记，旁边还有两条未处理的消息，D 下一步能见到 5，E 能见到 9。</p>
+<figure class="plate" id="grestore"><div class="interactive">
+<p>第 3 步执行中途工作进程失联。顶点值与边表已经从第 2 步末恢复。选择一份准备交给第 3 步的收件箱。</p>
+<div class="controls"><button data-box="0" type="button">空收件箱</button><button data-box="1" type="button">D 收 5，E 收 9</button><button data-box="2" type="button">仅 E 收 6</button></div>
+<p class="response" id="gstate" role="status"></p>
+<div class="controls"><button id="gresume" type="button">恢复并推到结束</button><button class="quiet" id="gclean" type="button">撤回选择</button></div></div>
+<figcaption>图 3　选择同一超步边界的状态与消息。若随后只得到 D 8、E 6，虽然终点数字看似正确，E 经 D 还要再走 1 毫秒，这两项却无法彼此解释。</figcaption></figure>
+<p>经典的同步恢复方式会从一致的检查点重新开始，恢复顶点、边、待处理消息以及算法需要的活动标记、全局状态等。Master 重新安排失效的分区，各个 Worker 在相同的逻辑轮次继续。检查点越频繁，平时的写入开销越高。间隔越长，故障时重做的工作通常越多。决定间隔时可以先测一次完整保存花多久，再结合每轮耗时与故障频率判断。</p>
+</section>
+<section id="matching">
+<h2><span>07</span>同一套消息机制，怎样安排不冲突的检修</h2>
+<p>试验结束后有两项故障需要检修，任务 L、M 在左侧，具备不同资质的维修员 X、Y 在右侧。L 两人都能做，M 只有 X 能做。画 L—X、L—Y、M—X 三条边。每条边都横跨两侧，同一侧内部没有边。这样的图叫<strong>二分图</strong>。</p>
+<p>同一时段一项任务只派一个人，一人也只接一项任务。挑出若干条边，使任意两条都没有共同端点，就得到一个<strong>匹配</strong>。请先选 L—X。还剩 M 和 Y，但它们之间没有边。保留当前选择，已经不能再加一条，这叫<strong>极大匹配</strong>。撤销 L—X，改选 L—Y 与 M—X，就能安排两项工作。两项已经达到左侧任务数的上限，这是一个<strong>最大匹配</strong>。</p>
+<figure class="plate" id="gmatch"><div class="interactive">
+<div class="controls"><button data-pair="LX" type="button">L — X</button><button data-pair="LY" type="button">L — Y</button><button data-pair="MX" type="button">M — X</button></div>
+<p class="response" id="gmreply" role="status"></p><button class="quiet" id="gmclear" type="button">清空安排</button></div>
+<figcaption>图 4　选中的边不能共用任务或人员。试着先固定 L—X，再换另一个起点。两次都可能达到无法直接添加边的状态。</figcaption></figure>
+<p>把匹配写成超步时，要避免同一个点在一轮里同时答应两个人。可以让未配对的左侧顶点提出请求，右侧顶点至多允许一个请求，左侧确认接受一个允许，最后让双方都记录配对并通知其他邻居。若有多项争用，可以随机选择或按约定优先级选择。各方要等上一轮发出的消息抵达，才能根据结果继续。</p>
+<p>这套局部协调思路用来理解冲突处理。如果算法只会添加互不冲突的边，停下时可能只是极大匹配。想把一项提升到两项，可能要沿着 M—X—L—Y 这样的交替路径重新分配。若每条边还带有工时或收益，又要先定义究竟是追求最多任务、最小工时还是最大收益。</p>
+</section>
+<section id="rank">
+<h2><span>08</span>从最短路走到 PageRank</h2>
+<p>换一张图。技术手册有 A、B、C 三页。A 链向 B 和 C，B 只链向 C，C 链回 A。把每个链接看作有方向的边。只数引用次数，C 有两条入边。若某页收到来自很重要的页面的推荐，是否应当比同样数量的普通推荐更有分量？这就是 PageRank 想表达的递归关系。</p>
+<p>想象读者每次换页有两种选择。以 0.8 的概率沿当前页的一个出链走，每个出链等可能。以 0.2 的概率从三页中均匀另选一页，包括当前页。沿链接走的概率记作 d，称为阻尼系数。我们使用总分为 1 的概率形式，起初三页各有 1/3。0.8 是这次手算选的参数。</p>
+<h3>先只拆一页的分</h3>
+<p>A 的 1/3 分给 B、C，各得 1/6。B 的 1/3 全给 C，C 的 1/3 全给 A。先不乘 d，三页收到的链接贡献依次是 1/3、1/6、1/2。检查加起来仍为 1。然后每页取收到贡献的八成，再加均匀跳转带来的 0.2 ÷ 3。</p>
+<div class="equation"><b>下一轮分数 = (1 − d) ÷ 页数 + d × 收到的贡献总和</b><span>本式先假设每页都有出链。页面 j 沿每条出链交给邻居的贡献是自己的上一轮分数除以 j 的出度。</span></div>
+<table class="simple"><thead><tr><th>页面</th><th>第一轮</th><th>第二轮</th></tr></thead><tbody><tr><td>A</td><td>1/15 + 0.8 × 1/3 = 1/3</td><td>1/15 + 0.8 × 7/15 = 0.44</td></tr><tr><td>B</td><td>1/15 + 0.8 × 1/6 = 0.2</td><td>1/15 + 0.8 × 1/6 = 0.2</td></tr><tr><td>C</td><td>1/15 + 0.8 × 1/2 = 7/15</td><td>1/15 + 0.8 × (1/6 + 0.2) = 0.36</td></tr></tbody></table>
+<p>第二轮的 A 得分超过 C，即使它只收到一条链接。原因可以直接在上一轮找出来。C 当时分数最高，而且只有一条出链，整份链接贡献都给了 A。同轮更新时必须统一读旧分数。若先把 A 更新到 0.44，马上用 0.44 算 B，就混合了两个不同时间的状态。</p>
+<figure class="plate" id="grank">
+<div class="interactive">
+<label>沿链接走的概率 d　<output id="gdamp"></output><input id="gd" max="95" min="0" step="5" type="range" value="80"/></label>
+<label><input id="gdangle" type="checkbox"/>移除 C 到 A 的链接</label>
+<label><input checked="" id="gshare" type="checkbox"/>把无出链页面的分数均分给所有页</label>
+<div id="gscores"></div>
+<div class="controls"><button id="gnext" type="button">推进一轮</button><button class="quiet" id="gprev" type="button">回退一轮</button><button class="quiet" id="gdefault" type="button">恢复原图</button></div>
+<p class="response" id="gcheck" role="status"></p></div>
+<figcaption>图 5　先复算前两轮，再移除 C 的唯一出链。若把 C 的贡献直接丢弃，第一轮总分会降到约 0.7333。恢复均分，观察总分和相邻两轮的变化量。</figcaption>
+</figure>
+<h3>没有出链的页面怎么办</h3>
+<p>去掉 C → A 后，C 的出度为零，这类页面常叫悬挂顶点。直接算“分数 ÷ 0”没有意义。这里约定从它出发时向全图均匀分配。第一轮 C 原来有 1/3，每页因此额外收到 1/9 的链接贡献，再一起乘以 d。这样三页的分数总和仍为 1。</p>
+<p>程序可让聚合器统计上一轮所有无出链顶点的分数之和，再把它除以页数，加入每页的贡献。判断收敛也能用全局量，例如把各顶点新旧分数之差的绝对值加起来，小于约定阈值就停，另设最多轮数。与最短路不同，即使变化已经很小，许多点还会继续发送非零贡献。仅等收件箱变空可能等不到。</p>
+</section>
+<section id="comparison">
+<h2><span>09</span>同一轮排名，换一种执行方式</h2>
+<p>用第 7 章的 MapReduce 也可以算 PageRank。先让每一行保存页面编号、当前分数和出链表。以 A 的第一轮为例，Map 向 B、C 各发一笔 1/6 的贡献。它还得把自己的出链表标上特殊标记，按 A 这个键转交给下轮。只发分数，第二轮就不知道该沿哪些链接走了。</p>
+<pre><code>键 A    结构 [B,C]    贡献 1/3
+键 B    结构 [C]      贡献 1/6
+键 C    结构 [A]      贡献 1/6 与 1/3</code></pre>
+<p>Reduce 将同一页的贡献相加，套用阻尼公式，再把新分数和原结构一起写出。下一轮从输出重新读入。在大图上，反复搬运未变化的出链表、保存整轮状态和启动新作业都需要时间。若存在悬挂顶点，还要安排全局分数的统计和分发。</p>
+<p>Pregel 可以让出边与状态在连续超步间由 Worker 保管，平时主要交换更新消息，需要恢复保障时再保存检查点。求最短路时往往只有一部分点继续发信，PageRank 则可能每轮几乎扫过全部边。真正选择实现时，应先看图结构能否稳定复用、每轮活跃程度、跨分区消息量和最慢工作进程的耗时。</p>
+<details class="check"><summary>要查一个顶点的两跳邻居，也需要反复遍历全图吗？</summary><p>从指定顶点读它的出边，再查这些邻居的出边，就能得到两跳候选。若只关心少量点的局部关系，维护适合邻接访问的图存储可能更直接。全网影响力和所有顶点的连通关系涉及大量重复传播，才更值得讨论面向全图的并行计算。选择前要看查询范围和更新频率。</p></details>
+</section>
+<section id="practice">
+<h2><span>10</span>独立练习</h2>
+<article class="problem" id="task-13-1"><h3>1. 在矩阵里发现一条画反的边</h3><p>一张表记录 P → Q 4、R → P 2、Q → R 3、P → S 0。另有顶点 T 没有线路。请写出每个顶点的入度和出度，判断从 R 能否到达 S。若制表人把所有无边格子填 0，会有什么麻烦？</p><details><summary>查看推导与自查</summary><p>按入度、出度的顺序，P 为 (1,2)，Q 为 (1,1)，R 为 (1,1)，S 为 (1,0)，T 为 (0,0)。两列各加得 4。R → P → S 总代价 2。若矩阵把 P 行 S 列和 S 行 P 列写反，会让 S 只能出发，来自 R 的路无法再到达 S。</p><p>零代价边合法，用 0 表示无边会混淆实际线路。可用特殊空值或另一张存在标志表。只读取边的端点集合还会漏掉孤立顶点 T。</p></details></article>
+<article class="problem" id="task-13-2"><h3>2. 跳数少的路线为什么败了</h3><p>源点 U 有两条边，U → V 为 9，U → W 为 3。另有 W → V 为 2，V → Z 为 4，W → Z 为 10。沿用超步 0 给源点 0 的约定，写出 Z 每次得到的候选与最终路线。何时所有点可以停下？</p><details><summary>查看推导与自查</summary><p>第 0 步 U 发 9 和 3。第 1 步 V 记 9，给 Z 发 13。W 记 3，给 V 发 5，给 Z 也发 13。第 2 步 Z 收到两份 13，暂记 13。V 读到 5 后改进，再给 Z 发 9。</p><p>第 3 步 Z 更新为 9，没有出边，也无其他待处理消息，全部点都可停下。路线为 U → W → V → Z。第 2 步两个候选相同只说明有两条同样长的已知路线，仍要检查下一轮的消息。</p></details></article>
+<article class="problem" id="task-13-3"><h3>3. 合并消息能不能顺便数路径</h3><p>同一超步有三个来源向顶点 X 发来 5、5、8。任务一只问最小候选。任务二还要问本轮有几个来源给出了最小候选。若每个来源只发一次，分别设计可以任意分批处理的消息。</p><details><summary>查看推导与自查</summary><p>任务一使用 min，保留一个 5 足够。任务二给每条消息补一个计数 1。合并两个二元组时，候选较小的保留自己的计数，候选相等时相加。先合两个 5 得 <code>(5,2)</code>，再与 8 合仍为 <code>(5,2)</code>。</p><p>换顺序先合 5 与 8，得到 <code>(5,1)</code>，再合另一份 5 仍为 <code>(5,2)</code>。这个计数只表示本轮给出最小候选的来源数。若要数完整路径，还要考虑每个来源本身可能携带多条路径的信息。</p></details></article>
+<article class="problem" id="task-13-4"><h3>4. 一条边要过几次网络</h3><p>仍用五台中继设备的完整图。甲分到 A、D、E，乙分到 B、C。假设每条候选消息有效内容 16 字节，关闭合并，不计包头。算跨两边的逻辑消息总量。若允许同一发送进程把同轮发往 D 的候选先取最小，可以少多少？</p><details><summary>查看推导与自查</summary><p>甲往乙有 A → B 和 A → C 各一次。乙往甲有 B → D 两次，C → D 一次。A → D、C → B 和 D → E 都在各自进程内。共五条，5 × 16 = 80 字节。</p><p>第 1 步 B 和 C 同在乙，发往 D 的 10 与 8 可合成一个 8。第 2 步 B 发的 5 属于另一个超步，不能和前一轮揉在一起。本例可省一条 16 字节，余 64 字节。真实网络量另受批处理、协议和压缩影响。</p></details></article>
+<article class="problem" id="task-13-5"><h3>5. 怎样证明检修安排还能再多一项</h3><p>任务 P、Q、R，员工 1、2、3。资格边为 P—1、P—2、Q—2、Q—3、R—1。已有 P—1 与 Q—2 两项。能否直接补一条？通过重新安排，最多可完成几项？</p><details><summary>查看推导与自查</summary><p>剩下的 R 和 3 没有连接，原安排已不能直接添加。顺着 R—1—P—2—Q—3 找到一条依次经过未选边、已选边的交替路径。撤下原来的两条，选择 R—1、P—2、Q—3。</p><p>三项任务和三名员工都恰好出现一次，没有冲突。三项已经达到顶点数量给出的上限，因此达到最大。只看当下不能再加，能证明的是极大。</p></details></article>
+<article class="problem" id="task-13-6"><h3>6. 消失的排名分数去了哪里</h3><p>两页资料 P、Q，只有一条 P → Q。起初各占 0.5，d 为 0.8。若从 Q 出发时均匀另选一页，求第一、二轮分数。若错误地丢掉 Q 的出发份额，第一轮总分会变成多少？</p><details><summary>查看推导与自查</summary><p>每页基础份额为 0.2 ÷ 2 = 0.1。第一轮 P 收到来自 Q 的 0.25，Q 收到 P 的 0.5 和自身均摊的 0.25。乘 0.8 再加基础份额，P 得 0.3，Q 得 0.7。</p><p>第二轮 Q 把 0.7 均分，每页得到 0.35。P 得 0.1 + 0.8 × 0.35 = 0.38，Q 得 0.1 + 0.8 × 0.65 = 0.62。若第一轮直接丢掉 Q 的贡献，结果只有 0.1、0.5，和为 0.6。少掉的 0.4 恰好等于 0.8 × 0.5。</p></details></article>
+</section>
+<section id="references"><h2><span>11</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 13 章，印刷页 254–275。</p><h3>延伸阅读</h3><p><a href="https://research.google/pubs/pregel-a-system-for-large-scale-graph-processing/">Pregel 论文</a> · <a href="https://spark.apache.org/docs/latest/graphx-programming-guide.html">GraphX 编程指南</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="12.html"><small>上一章</small>Flink 有状态流处理</a><a href="14.html"><small>下一章</small>大数据应用与可视化 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html" aria-current="page"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="13.js?v=2"></script>
+</body></html>

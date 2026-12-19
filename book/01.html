@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="门口的屏幕说还剩 5 个。你推门进去，数了两遍，明明有 7 个空位。管理员把后台记录摊开给你看，每个数字都加对了。问题出在哪里？">
+<title>大数据概述 · 图书馆还剩几个空位？ · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="01.css?v=2">
+</head>
+<body data-chapter="1" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 1 章　大数据概述</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 1 章　大数据概述</a>
+<a href="#seats"><i>01</i><span>先把这间阅览室缩到十二把椅子</span></a>
+<a href="#scale"><i>02</i><span>多少数据才值得换一套办法</span></a>
+<a href="#dimensions"><i>03</i><span>用五个问题读懂大数据</span></a>
+<a href="#pipeline"><i>04</i><span>做出一张可信的空位表</span></a>
+<a href="#ways"><i>05</i><span>同一批记录，四种计算问题</span></a>
+<a href="#evidence"><i>06</i><span>收齐了记录，为什么仍然会判断错</span></a>
+<a href="#architecture"><i>07</i><span>传感器、边缘和云各做什么</span></a>
+<a href="#history"><i>08</i><span>为什么到后来才有条件这样做</span></a>
+<a href="#release"><i>09</i><span>你来决定这块屏幕能写什么</span></a>
+<a href="#practice"><i>10</i><span>独立练习</span></a>
+<a href="#references"><i>11</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 1 章　/　大数据概述</p><h1>图书馆还剩几个空位？</h1>
+<p class="lead">门口的屏幕说还剩 5 个。你推门进去，数了两遍，明明有 7 个空位。管理员把后台记录摊开给你看，每个数字都加对了。问题出在哪里？</p></div>
+<section id="seats"><h2><span>01</span>先把这间阅览室缩到十二把椅子</h2>
+<p>开门时十二个位置都空着。每次有人坐下，椅子下的传感器就发一条消息。人离开时，它再发一条。先在纸上写下 12。每来一条“坐下”就减 1，来一条“离开”就加 1。和屏幕一起算，看看从哪一条开始不对。</p>
+<figure class="plate" id="seatFilm"><figcaption>图 1　上面是按现场动作画出的座位，下面是门口的计数器。对同一组动作，分别试试两种记法。</figcaption></figure>
+<h3>把人的动作和收到的消息分开</h3>
+<p>有人坐上 4 号椅子，设备发出编号为 e3 的消息。接收端已经记下这件事，回给设备的“收到了”却没有送达。设备怕漏报，就把 e3 又发了一遍。现实里只有一次坐下，收件箱里却多了两行。8 号椅子也发生了同样的事。</p>
+<p>这里有三件不同的东西。人坐下是<strong>事件</strong>，电脑保存的一行描述叫<strong>记录</strong>，现在椅子上有没有人叫<strong>状态</strong>。一件事可能对应多条记录。多个先后发生的事件也可能把一个位置带回原来的状态。</p>
+<pre><code>事件号    椅号    动作    发生时刻    到达时刻
+e3        04      坐下    08:02:00    08:02:01
+e3        04      坐下    08:02:00    08:02:06</code></pre>
+<p>横着看，一行记录把一件事说完整。竖着看，同一列的值回答同一种问题，这样的列也叫<strong>字段</strong>。椅号能标识一把椅子，事件号能标识一次动作。两条记录的到达时刻不同，比较整行会误以为是两件事。用稳定、唯一的事件号来识别重发，才能删对重复项。</p>
+<aside class="margin"><b>什么叫统计口径</b>把“现在有多少空位”写成别人也能照做的规则。本例只算这间阅览室的 12 个开放座位，以指定时刻之前最后一次真实动作为准。暂时离开的人若有保留权，还要另加规则。要回答能否预约，光有压力传感器就不够。</aside>
+<p>一种修法是记录见过的事件号，只把每个事件计算一次。另一种修法是记住每把椅子的状态。连续两次把 4 号设为“占用”，结果仍然是占用。一个操作重复执行后，与执行一次得到同样结果，这个性质叫<strong>幂等</strong>。</p>
+<div class="equation"><b>空位 = 开放座位数 − 当前处于占用状态的座位数</b><span>按行加减得到 12 − 7 = 5　按状态统计得到 12 − 5 = 7</span></div>
+<details class="check"><summary>同一把椅子一天最多能保留一条“坐下”记录吗？</summary><p>不行。8 点有人坐下，9 点离开，10 点又有人坐下，这是两次合法使用。只按椅号去重会把第二次使用删掉。要算使用次数就保留两次不同事件，要看当前占用则按发生先后更新这把椅子的状态。两种任务对历史记录的需求不同。</p></details>
+</section>
+<section id="scale"><h2><span>02</span>多少数据才值得换一套办法</h2>
+<p>十二把椅子，用纸笔就能维护。现在校方想把所有楼的座位放到一张实时地图上，设备还要定期报告“我还在工作”。每把椅子每 5 秒发一条状态记录，哪怕一直没人坐也会发。这里改用了定时报告，上一节只有状态变化才发消息。</p>
+<p>把规模放大到 10,000 个座位。假设每条编码后有 100 字节。一个字节是计算机衡量数据大小的基本单位之一。下面用十进制，1 MB 是一百万字节，1 GB 是十亿字节。先估算一天要处理多少条，再求容量。</p>
+<div class="equation"><b>10,000 ÷ 5 = 2,000 条 / 秒</b><span>2,000 × 86,400 = 172,800,000 条 / 天</span><span>172,800,000 × 100 = 17.28 GB / 天</span></div>
+<p>如果一条程序每秒稳定处理 1,500 条，硬盘再空，队尾也会越排越长。另一种极端是只在闭馆后统计，程序可以慢一点，却必须赶在第二天开门前算完。<strong>同一批数据，要求不同，够用的设备也可能完全不同。</strong></p>
+<figure class="plate" id="arrival">
+<div class="interactive">
+<label>座位数量 <input id="nSeat" max="30000" min="1000" step="1000" type="range" value="10000"/><output></output></label>
+<label>上报间隔 <input id="gapSeat" max="10" min="1" type="range" value="5"/><output></output></label>
+<label>处理能力 <input id="workSeat" max="6000" min="500" step="100" type="range" value="1500"/><output></output></label>
+</div><div id="ratePic"></div><p aria-live="polite" class="response" id="rateAnswer"></p>
+<div class="actions interactive"><button class="next" id="rateRun">让一分钟过去</button><button class="quiet" id="rateHome">恢复初始条件</button></div>
+<figcaption>图 2　每分钟推进一次队列。调节速度后，之前没处理完的消息仍会留下。假设上报均匀，图中速率取平均值，忽略网络耗时和额外存储。</figcaption>
+</figure>
+<h3>队伍为什么还没消失</h3>
+<p>按初始条件运行一分钟。每秒少处理 500 条，60 秒后剩下 30,000 条。这时把处理能力调到 2,000 条每秒，再走一分钟。程序恰好忙着处理新来的记录，积压总数仍然是 30,000。排在队里的记录已经换了一批，队伍的长度没有变。</p>
+<p>若想再用一分钟消化这批积压，除了每秒处理新来的 2,000 条，还得额外处理 30,000 ÷ 60 = 500 条。把能力调到 2,500 再试一次。这个实验用到的规则，在后面的流计算章节还会反复出现。</p>
+<pre><code>本轮结束时积压 = max(0, 上轮积压 + 本轮到达 − 本轮处理能力)</code></pre>
+<p><code>max</code> 取括号里较大的数。多余能力不能让队伍里出现负数。<strong>吞吐量</strong>看单位时间完成多少，<strong>延迟</strong>看一条消息从产生到反映在屏幕上耗时多久。每五分钟集中算一次，也许总量完全跟得上，第一分钟离开座位的人却要等很久才会出现在屏幕上。</p>
+<details class="check"><summary>五秒上报一次，能承诺空位变化两秒内显示吗？</summary><p>只靠定时上报无法保证。若刚报完就有人离开，下一次观测最多要再等接近五秒，还没有算传输、排队、处理和页面刷新。可以改成变化立即上报，辅以周期状态校准，再分别测每一段的延迟。</p></details>
+</section>
+<section id="dimensions"><h2><span>03</span>用五个问题读懂大数据</h2>
+<p>如果一台普通电脑就能在预算内存下、处理并及时给出可信结果，没必要急着把程序拆到十台机器上。我们讨论大数据，是因为数据的规模、形态、产生速度等特征会使原有办法难以完成目标，需要新的存储、处理和分析方式。</p>
+<p>教材介绍的四个英文词都以 V 开头。把它们落在同一间图书馆上，比背四个翻译更有用。</p>
+<dl class="definitions"><dt>体量<br/><small>Volume</small></dt><dd>有多少要存和算？图 2 的原始报告留 30 天约 518.4 GB。还没算索引、副本和备份。留一年的决定会直接改变预算。</dd>
+<dt>多样性<br/><small>Variety</small></dt><dd>座位表、设备消息、楼层照片和读者留言的组织方式不同。让它们能互相对应，需要先约定楼号、时间和座位编码。</dd>
+<dt>速度<br/><small>Velocity</small></dt><dd>既看每秒来了多少，也看决策能等多久。今日空位与学期总结可以用不同的处理方式。</dd>
+<dt>价值<br/><small>Value</small></dt><dd>一把空椅子连续 12 小时重复上报，会产生 8,640 行记录。若只问发生过几次变化，这些记录提供的新信息很少。若要追查设备断联，连续报告又能帮忙。</dd></dl>
+<p>“价值密度低”描述的是对某个目标而言，许多记录里只有少量关键信息。指标越能改变行动，分析越有用。例如提前四分钟告诉读者哪层有座位，可以少跑一趟。把全校一年的消息条数显示在首页，很难帮助他决定往哪走。</p>
+<p>课件还补充了第五个 V，<strong>真实性（Veracity）</strong>。设备坐垫卡住、漏报、重复上报、时钟偏差都会让记录偏离现场。第一节的反常数字就属于这类问题。考试问教材 4V 时写前四项，问 5V 时再说明数据的可信程度。</p>
+<h3>怎样看出一种数据有没有结构</h3>
+<p>想象拿到同一件事的三种描述。第一份是固定列的表格，第二份是设备发来的 JSON 文本，第三份是一张现场照片。</p>
+<pre><code>chair_id, occupied, observed_at
+04,       true,     08:02:00
+
+{"chair":"04","occupied":true,
+ "battery":{"level":73,"unit":"%"}}</code></pre>
+<p><strong>结构化数据</strong>通常遵循预先约定的列、类型和约束。第一份里每一行都得按相同的三列来读。<strong>半结构化数据</strong>用键名等标记说明含义，允许嵌套，也可能有的设备带电量信息、有的没有。第二份中，要先进入 battery 再取 level。</p>
+<p><strong>非结构化数据</strong>里的目标语义不能直接按固定业务字段取出。图片有像素矩阵、有文件格式，但“哪张椅子空着”通常还得额外识别。把照片的路径放进一列表格，路径是结构化字段，照片内容的分析仍然需要另一套办法。</p>
+<details class="check"><summary>把三种材料都保存为同一种文件后缀，能用同一段代码分析吗？</summary><p>先看要提取什么，再看内部组织。表格可以取固定列，JSON 需要按键解析，图片要解释像素内容。文件后缀无法决定业务含义。反过来，同一份表也可以保存为多种文件格式。</p></details>
+</section>
+<section id="pipeline"><h2><span>04</span>做出一张可信的空位表</h2>
+<p>现在你收到几条真正麻烦的消息。4 号椅子先坐下、后离开。离开记录走了较快的通道，反倒先到。把每条记录直接覆盖到屏幕上，即使所有消息都是真的，最后也会显示有人。</p>
+<figure class="plate" id="lateFilm"><figcaption>图 3　横向读发生顺序，逐步播放看抵达顺序。假定这台设备的时钟可靠，两个不同的事件不会具有相同时间。</figcaption></figure>
+<p>这次错误和开头的重复不同。若先收到离开 e2，再收到坐下 e1，两者事件号各不相同，去重不会拦下任何一条。要维护当前状态，就让每把椅子保留已见过的最新发生时刻。收到旧事件时，保留它供历史分析，不用它覆盖当前结果。</p>
+<h3>试着用十行程序做这件事</h3>
+<p>下面的 Python 字典 <code>latest</code> 像一本按椅号查找的登记册。右边的二元组依次存放时间和是否占用。这个例子采用同一天补零的时分字符串，所以可以直接比较大小。</p>
+<pre><code>rows = [("04", "08:07", False),
+        ("04", "08:02", True),
+        ("08", "08:03", True)]
+latest = {}
+for chair, when, occupied in rows:
+    if chair not in latest or when &gt; latest[chair][0]:
+        latest[chair] = (when, occupied)
+used = sum(1 for _, occupied in latest.values() if occupied)
+print(used, len(latest) - used)</code></pre>
+<p>第一轮把 04 的状态写成空。第二轮发现 08:02 更早，跳过更新。第三轮 08 是新椅号，写入占用。最后输出 <code>1 1</code>，表示两把有报告的椅子里，一把占用，一把空闲。那十把还没报告的椅子，究竟空不空？程序没有证据。</p>
+<p>真实设备会重启，时钟会回拨。若同一时刻有两个相反状态，先商定能区分先后的版本号或序列号，无法判断就保留冲突等待核验。若要统计昨天每分钟的历史状态，还要利用更早的记录。这个十行例子只解决当前状态。</p>
+<h3>从设备到页面，中间还有几步</h3>
+<ol>
+<li><strong>采集。</strong>给每把椅子一个稳定编号，记录发生时间、动作、事件标识和设备状态。保留到达时间，延迟异常才有迹可循。</li>
+<li><strong>清洗和集成。</strong>同一把 4 号椅子，有的系统写成 4，有的写成 04。先核对编号规则、楼层和来源，再统一格式。把无效值单独记录，方便追究哪里出错。</li>
+<li><strong>存储与管理。</strong>原始记录方便按时间回放，当前表方便按座位查找。还要规定谁能看、多久后删除、程序重算时用哪个版本。</li>
+<li><strong>计算分析与展示。</strong>汇总每层空位，给出数据更新时间和未知数量。再用现场抽查检验“空位”能否真的坐下。</li>
+</ol>
+<p>把分散的源记录取出、按统一规则转换、再装入目标表，依次叫抽取（Extract）、转换（Transform）、加载（Load），合称 <strong>ETL</strong>。先装原始数据、再在目标系统转换也可行，顺序叫 ELT。隐私和安全贯穿采集、传输、存储与使用。发布前删掉姓名，不能消除所有历史数据的风险。</p>
+<details class="check"><summary>管理员想算每天有几次落座，只保留 latest 行不行？</summary><p>不行。先坐下又离开，与整天没人用，都可能留下同样的空闲状态。若想重新计算次数，要保留经过必要清洗的历史事件或维护可校验的计数，并说明连续两条“坐下”究竟算几次。</p></details>
+</section>
+<section id="ways"><h2><span>05</span>同一批记录，四种计算问题</h2>
+<p>读题先把想要的答案写出来。问“现在还有多少空位”和“上学期哪个时段最空”，输入字段相似，程序何时开始、何时结束、要记住什么却很不同。</p>
+<figure class="mini-figure"><table class="simple"><thead><tr><th>要交付的答案</th><th>组织计算的办法</th><th>典型工具</th></tr></thead><tbody>
+<tr><td>昨日本馆使用总时长</td><td>给定昨天的输入范围，统一算完一批</td><td>MapReduce、Spark</td></tr>
+<tr><td>有变化就更新楼层屏幕</td><td>事件陆续到达，持续更新状态</td><td>Flink、Storm</td></tr>
+<tr><td>在开放通道里找最近的空区</td><td>把区域画成点，把通道画成边，沿边求路径</td><td>Pregel 模型、GraphX</td></tr>
+<tr><td>临时比较两栋楼周末的使用率</td><td>用查询语言描述筛选、分组和汇总</td><td>Hive、Impala</td></tr>
+</tbody></table><figcaption>表 1　依次是批处理、流计算、图计算和查询分析。前三个问题也可以有查询入口，同一工具可能支持多种计算。</figcaption></figure>
+<h3>为什么平均数也得讲口径</h3>
+<p>在一个时刻，甲室 10 把椅子坐了 9 人，乙室 90 把坐了 9 人。两间使用率是 90% 和 10%。若把这两个百分比相加除以 2，得到 50%。若把人数和座位数分别加起来再相除，就得到 18%。</p>
+<div class="equation"><b>随机挑一把椅子，坐着人的比例为 18 / 100</b><span>随机挑一个房间，再看这个房间的使用率，平均为 50%</span></div>
+<p>第一个问题里每把椅子占同样分量，第二个问题里每间屋子占同样分量。带着这个例子去读第 7 章，就知道为什么汇总全校使用率时，各机器要交出分子和分母。只交一个平均数，会把房间大小的信息丢掉。</p>
+<details class="check"><summary>如果学校新开一间阅览室，怎样验证多开的教室真的减少了找座时间？</summary><p>先定义找座时间从哪一刻开始，怎样记录找不到座而离开的人。比较相同星期、时段和相近客流的情形，记录同期是否临近期末、其他楼是否关闭。有条件时分批推出，预先选好对照组。单看新教室自己坐了多少人，无法判断原本找座困难的人是否受益。</p></details>
+</section>
+<section id="evidence"><h2><span>06</span>收齐了记录，为什么仍然会判断错</h2>
+<p>有人统计最近一周的全部预约，宣布平均等候时间只有三分钟。一个从来没有预约成功的同学却问，他等了一小时没约到，那一小时算在哪里？</p>
+<p>即使每一条成功预约都完整保存，失败者的等待仍然没有进入数据集。<strong>全量记录只覆盖了系统能观察到的范围。</strong>先说清楚想研究的人群，再核对哪些人有机会进入记录。精心设计的抽样调查，有时恰好能补上日志看不到的部分。</p>
+<h3>同一项措施，为什么合起来看反倒变差</h3>
+<p>阅览室试用新的找座指引。下表中，成功指五分钟内找到座位。每格写的是成功人数和参与人数。先分别看闲时、忙时各哪套指引好，再把两行合在一起算。</p>
+<figure class="plate" id="mixLab">
+<table class="simple"><thead><tr><th>时段</th><th>旧指引</th><th>新指引</th></tr></thead>
+<tbody><tr><td>闲时</td><td>72 / 90 = 80%</td><td>9 / 10 = 90%</td></tr><tr><td>忙时</td><td>2 / 10 = 20%</td><td>27 / 90 = 30%</td></tr></tbody></table>
+<div id="mixLines"></div><div class="interactive">
+<div class="choicebar"><button id="asIs">按原有人数</button><button id="asEqual">用相同构成比较</button></div>
+<label hidden="" id="mixSlide">统一的忙时占比 <input id="crowd" max="100" min="0" type="range" value="50"/><output></output></label></div>
+<p aria-live="polite" class="response" id="mixEnd"></p><figcaption>图 4　每条横线都代表 100 人，着色长度是按分组成功率估计的成功人数。改变构成时保持各时段内部成功率不变。</figcaption></figure>
+<p>旧指引有 90 人在容易找到座位的闲时参加，新指引却有 90 人在忙时参加。旧指引总体成功率是 (72 + 2) ÷ 100 = 74%，新指引是 (9 + 27) ÷ 100 = 36%。分开看，新指引在两个时段都高 10 个百分点。合起来看，方向竟然反过来。这是<strong>辛普森悖论</strong>的一种表现。</p>
+<p>试试把两边都改成忙闲各半，旧指引预期成功率是 80% × 0.5 + 20% × 0.5 = 50%，新指引是 60%。这个比较消除了忙闲构成不同的影响，设备分布、楼层、读者熟悉程度仍可能不同。即使知道两个变量常一起变化，要把效果归因于一项措施，还需要合理的比较设计和证据。</p>
+<h3>怎样理解课件中的三组转变</h3>
+<p>可以负担全量分析时，多保留细节，仍要检查覆盖面。追求及时性时，允许带有已知误差的初步结果，例如先显示“约有十个座位”，结算和审计再做严格核验。相关关系可以用来提出假设、提前预测。决定是否投入预算实施一项措施时，还要追问因果机制与代价。</p>
+<aside class="margin"><b>为什么准确率也会误导</b>如果 100 把椅子有 99 把被占用，一个永远说“占用”的程序准确率可达 99%。它恰好漏掉了读者唯一想找的那把空椅子。除了总体准确率，还要问真空位里找出了多少，报出来的空位又有多少确实空着。</aside>
+</section>
+<section id="architecture"><h2><span>07</span>传感器、边缘和云各做什么</h2>
+<p>传感器把椅子的压力变化转成信号，控制器把信号连同椅号发出去。把物体识别出来、感知它的状态，通过网络把状态交给应用，这条链路体现了<strong>物联网</strong>。二维码帮助识别，传感器负责观测，两者解决的问题不同。</p>
+<p>如果校园连到远端机房的线路中断，楼内显示屏还能更新吗？把所有判断都放到远端，屏幕就只能停在旧值。可以让楼内的一台小机器保管本楼的最新状态，先更新本地屏幕。线路恢复后，它再把积存的消息传到中心。</p>
+<p>靠近数据来源完成计算，常叫<strong>边缘计算</strong>。把处理、网络与存储能力分布在终端到中心之间的多个层次，是<strong>雾计算</strong>强调的组织方式。两者有重叠。例如设备过滤短暂抖动，每栋楼汇总状态，校级节点协调多个馆，再由云端保存历史与训练模型。</p>
+<h3>租一台电脑，还是直接用一个系统</h3>
+<p>云计算使用户能通过网络按需取得可配置的共享资源，按需求伸缩并计量使用。虚拟化可以让多套运行环境共享物理设备，多租户设计需要隔离不同用户的资源和数据。判断一种服务属于哪一层，先问使用者还要亲自维护什么。</p>
+<dl class="definitions">
+<dt>IaaS</dt><dd>基础设施即服务。租计算、网络和磁盘，自己配置操作系统和数据处理程序，能自己控制许多细节，也承担较多维护工作。</dd>
+<dt>PaaS</dt><dd>平台即服务。把自行编写的统计程序交给托管运行环境，平台负责约定范围内的系统和运行时维护。</dd>
+<dt>SaaS</dt><dd>软件即服务。直接登录现成的座位管理软件，配置场馆和开放时间，使用已经实现的功能。</dd>
+</dl>
+<p>云回答资源怎样提供，物联网回答怎样把物理世界接入信息系统，大数据技术回答怎样从大量异构记录中提炼可用信息。小型自习室也能用物联网，存了很多历史数据也可以在自己的机房分析。三者可以协作，各自独立成立。</p>
+<details class="check"><summary>楼内还能显示，远端却断了两分钟，恢复时该把缓存直接覆盖上去吗？</summary><p>要先区分历史事件与当前快照。历史记录可以按事件号补齐，当前快照要先比版本和时间，防止旧缓存把恢复后刚更新的状态盖掉。若无法判断远端是否新鲜，应把最后更新时间和未知状态显示出来。</p></details>
+</section>
+<section id="history"><h2><span>08</span>为什么到后来才有条件这样做</h2>
+<p>过去信息系统主要在业务发生时登记一条记录。后来互联网让用户持续产生文字、照片、点击和互动。传感器普及后，设备在没有人操作时也能持续上报。业务系统、用户和机器这三类来源今天仍然并存。</p>
+<p>课件用三次信息化浪潮解释背景。个人计算机普及，使个人具备处理信息的工具。互联网降低传播和协作成本。物联网、云计算与大数据的发展让机器持续产生的数据有机会被大范围分析。记时间可以抓住课件中 1980、1995、2010 年前后三个大致节点，它们是教学分期。</p>
+<p>数据变多只是条件之一。存储单位成本降低，历史记录才留得住。处理能力增强、网络带宽提高，许多机器才有机会共同完成一项任务。数据库和数据仓库积累了组织数据的经验，搜索引擎推动分布式存储与并行计算的发展，后来这类工具逐渐走出互联网企业。下一章会看到 Hadoop 怎样把这些工作分开。</p>
+<h3>一项研究可以同时使用四种方法</h3>
+<p>数一数哪几排最受欢迎，是观测和实验。提出“越靠近插座越容易坐满”的解释，是建立理论。写一个程序模拟读者进门、选择座位和离开的过程，是计算模拟。把跨学期、跨楼层的使用记录合在一起，从中发现过去未注意到的规律，是数据密集型研究。课件把实验、理论、计算和数据密集型研究概括成四种科研范式。</p>
+<p>再把项目放到产业分工中看。设备和机房提供基础设施，场馆提供数据源，整理与保存记录属于数据管理，分析团队设计统计方法，平台提供共享查询和交换能力，读者最终用到的是找座应用。画成六层图，是为了看清各方交付什么。真实机构可能同时承担几层工作。</p>
+<aside class="margin"><b>技术名称不能代替验证</b>智能计算可以利用历史数据预测下周客流，仍需在没参加训练的日期上检查效果。量子计算是另一类计算模型，具有优势的任务要逐项论证。仅凭一份文件很大，推不出哪种计算方法会更快。</aside>
+</section>
+<section id="release"><h2><span>09</span>你来决定这块屏幕能写什么</h2>
+<p>六把椅子，时间是 10:00:00。开放座位均可自由使用。你和设备组约定，报告距今超过 30 秒，状态就要标为未知。下表的记录按<strong>收到的先后</strong>排列，时间栏写的是<strong>设备观测时刻</strong>。6 号从未报告。</p>
+<figure class="plate" id="auditOne">
+<table class="simple"><thead><tr><th>记录</th><th>椅号</th><th>观测时刻</th><th>状态</th></tr></thead><tbody>
+<tr><td>a</td><td>1</td><td>09:59:50</td><td>占用</td></tr>
+<tr><td>b</td><td>2</td><td>09:59:55</td><td>空</td></tr>
+<tr><td>b</td><td>2</td><td>09:59:55</td><td>空</td></tr>
+<tr><td>c</td><td>3</td><td>09:59:59</td><td>占用</td></tr>
+<tr><td>d</td><td>3</td><td>09:59:40</td><td>空</td></tr>
+<tr><td>e</td><td>4</td><td>09:59:00</td><td>空</td></tr>
+<tr><td>f</td><td>5</td><td>09:59:30</td><td>空</td></tr></tbody></table>
+<div class="interactive"><p>逐一给六个位置定性，再审核显示结果。可以在补报前后各试一次。</p><div id="assignSix"></div><div class="actions"><button class="next" id="auditCheck">审核显示结果</button><button id="lateSix">收到一份补报</button><button class="quiet" id="auditReset">从头判断</button></div><p id="extraSix"></p><p id="auditWhy" role="status"></p></div>
+<figcaption>图 5　未知和空闲必须分开。补报分支假设 6 号发来 09:59:58 的占用记录。判断时钟保持在 10:00:00。</figcaption>
+</figure>
+<details class="check"><summary>查看交接说明。为什么只报“剩两个座位”还不完整？</summary><p>1、3 占用，2、5 空闲，4 过期，6 没有记录。b 重发两次只对应一个座位。3 号后收到的 d 更早，不能覆盖 c。5 号刚好 30 秒，按题意仍有效。有效报告覆盖 4 / 6，确认空位 2 个，未知 2 个。若假定有效报告准确，实际空位可能有 2 到 4 个。</p><p>补报后 6 号已知占用。有效报告变为 5 / 6，空位可能有 2 到 3 个。读者看到“确认空闲 2，另有 1 个状态待核实”，就能区分确定信息与缺口。</p></details>
+<p>如果明天要让这套系统上线，我会先在一层试用。观察误报、漏报、过期比例和读者找座时间。发生断网或设备故障时，屏幕要能从精确数字退回到“数据暂不可用”。还要验证去掉读者身份字段后，业务目标能否照样完成。展示空位通常用不到读者姓名。</p>
+<p>到了这里，我们已经能说清楚要算什么。接下来还有个现实问题。若一次计算要读几百份文件，靠一个人的程序赶不上开门时间，怎样让几台机器接力完成？</p>
+</section>
+<section id="practice"><h2><span>10</span>独立练习</h2>
+<article class="problem" id="task-01-1"><h3>1. 人流计数器的磁盘为什么提前满了？</h3><p>800 个入口每 2 秒发一条 250 字节的记录，全天运行。磁盘能用于记录的容量是 60 GB，维护员希望保存七天。按十进制计算，不计额外开销。能放下吗？如果每天只开机 12 小时，但高峰时所有设备都同步发送，存储和瞬时速度分别会怎么变？</p>
+<details><summary>查看推导与自查</summary><p>每秒平均 800 ÷ 2 = 400 条，每秒有 100,000 字节。一天 8.64 GB，七天 60.48 GB，超出 0.48 GB。只开一半时间，七天共 30.24 GB。开机期间的平均速率仍为每秒 400 条，若都在整秒到达，某一秒可能集中到达 800 条。规划磁盘看累计量，规划队列还要看突发量。把全天平均直接拿来估峰值会漏掉这个风险。</p></details></article>
+<article class="problem" id="task-01-2"><h3>2. 一场比赛后，多久能追上直播？</h3><p>起初没有积压，前 3 分钟每秒到达 2,400 条，之后每秒 900 条。服务器始终每秒处理 1,500 条。求峰值积压和恢复时间。若要求低峰开始后 90 秒清空，低峰至少要提供多大处理能力？</p>
+<details><summary>查看推导与自查</summary><p>高峰净增加每秒 900 条，3 分钟是 180 秒，积压到 162,000 条。转入低峰后每秒只能从积压里消化 600 条，需要 270 秒，即 4 分 30 秒。若限时 90 秒消化，每秒必须额外处理 1,800 条，加上新来的 900，最低 2,700 条每秒。误算成 1,800 的原因是忘记队尾仍有新消息。</p></details></article>
+<article class="problem" id="task-01-3"><h3>3. 四行记录能不能证明设备曾停机？</h3><p>在一个设备的接收日志里，事件号按到达顺序为 101、103、103、102。每次新观测按顺序递增 1，重发保持旧号。三个编号对应的状态分别为 101 开、102 关、103 开。求独立事件数和最后状态。能否断定设备在 101 后曾经掉线？</p>
+<details><summary>查看推导与自查</summary><p>四行对应三个不同事件。按设备序号排列是开、关、开，最后是开。直接采用最后到达的 102 会把状态写错。序号连续，说明这三次观测都留下了记录。出现乱序可能来自网络排队或重试。要判定曾否掉线还要观察时间间隔、心跳和连接日志。状态“关”的业务含义也不能替代网络诊断。</p></details></article>
+<article class="problem" id="task-01-4"><h3>4. 一条需求怎样拆成三种计算？</h3><p>一批公交车定时记录站点与载客量。调度员要在车辆超载时立刻收到通知。次日分析员要算出每条线路的日均客流。乘客还想查从当前位置出发、最多换乘一次能到哪些站。说明三项任务分别保留什么、为何这样算。</p>
+<details><summary>查看推导与自查</summary><p>告警用流计算，按车辆维护最新载客量、阈值和上次告警状态，避免一次超载反复通知。次日按已封闭日期做批处理或查询分析。要先确定日均的分母和“客流”的定义，连续的车内人数快照相加会反复算同一位乘客。要数上车人次，还需上车事件或可靠的变化数据。可达性适合图计算，把站点和线路连接起来，搜索时记录换乘次数并限制为一次。不能把经过两站误当作换乘两次。</p></details></article>
+<article class="problem" id="task-01-5"><h3>5. 谁承担哪一段工作？</h3><p>某园区的设备识别周转箱，仓库网关在断网时仍能发出错放提醒。中心租用了云主机，自行安装数据库。另一个部门直接购买现成的统计网站。指出物联网、边缘、云和分析各对应的部分。若把数据库换成托管运行平台，团队要先核对哪些边界？</p>
+<details><summary>查看推导与自查</summary><p>设备标识和网络传输使周转箱接入信息系统，属于物联网。仓库网关在现场判断，属于边缘处理。云主机体现 IaaS，直接使用网站体现 SaaS。把历史记录清洗、汇总、寻找错放原因，属于数据分析。采用托管平台时要核对运行环境、升级、数据备份、恢复演练、权限配置和可导出性各由谁承担。仅凭“上云”无法判断用户要不要维护某项服务。</p></details></article>
+<article class="problem" id="task-01-6"><h3>6. 完整的日志，片面的结论</h3><p>软件升级后，客服看到反馈单减少一半，就断定使用体验显著改善。你发现新版本把反馈入口从首页移到了设置页。写出两种可能的解释、一项额外观测和一种更有说服力的比较设计。怎样避免多收集无关的个人信息？</p>
+<details><summary>查看推导与自查</summary><p>错误可能真的减少了，也可能用户更难找到反馈入口。先比较每千次操作的失败次数、入口曝光量和反馈提交率，核对版本与统计周期。若条件允许，在相同软件功能下随机分配入口位置，或保持入口相同再比较两个版本，分开估计两项变化的影响。记录必要的版本、分组、计数和时间段，限制明细访问与保存期。报表回答的是使用问题，通常无须附上个人通讯录或完整轨迹。</p></details></article>
+</section>
+
+<section id="references"><h2><span>11</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 1 章，印刷页 2–30。</p><p>课件第 4–19 页讲时代背景、特征和研究思维，第 26–47 页讲技术层次、计算模式和云、物、数据的关系。云服务分工可查 <a href="https://csrc.nist.gov/pubs/sp/800/145/final">NIST 的云计算定义</a>，终端与中心之间的组织方式见 <a href="https://www.nist.gov/publications/fog-computing-conceptual-model">雾计算概念模型</a>。</p><h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。从单台机器的限制讲到批处理和流处理。可以用座位上报实验，检验视频里两种处理方式的区别。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=1&amp;t=8">P1　00:08</a></td><td>数据量增加后，单机先遇到什么问题</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=3&amp;t=44">P3　00:44</a></td><td>有界文件和持续到来的事件</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=8&amp;t=12">P8　00:12</a></td><td>一份数据的开发流程</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://hadoop.apache.org/">Apache Hadoop 项目</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="../index.html"><small>返回</small>全书目录</a><a href="02.html"><small>下一章</small>Hadoop 架构与部署 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html" aria-current="page"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="01.js?v=2"></script>
+</body></html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="摄影社的借还系统跑在活动室的一台旧电脑上。周六要换电路，电脑必须搬走。负责人打算把数据库迁到云上，借还页面仍用原来的。上午九点开始复制，九点零五分有人归还了 17 号相机。等新库上线，这台相机到底在柜子里，还是在同学手上？">
+<title>云数据库与 UMP · 把器材库搬上云，借还还能继续吗 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="06.css?v=2">
+</head>
+<body data-chapter="6" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 6 章　云数据库与 UMP</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 6 章　云数据库与</a>
+<a href="#boundary"><i>01</i><span>先看清到底在搬什么</span></a>
+<a href="#instance"><i>02</i><span>申请一个实例之前</span></a>
+<a href="#ump"><i>03</i><span>一条借还查询经过谁</span></a>
+<a href="#sharing"><i>04</i><span>读写分离、分片和资源隔离</span></a>
+<a href="#failure"><i>05</i><span>主库失联的那几分钟</span></a>
+<a href="#products"><i>06</i><span>遇到不同云产品，先认职责</span></a>
+<a href="#migration"><i>07</i><span>从九点的快照追到现在</span></a>
+<a href="#practice"><i>08</i><span>独立练习</span></a>
+<a href="#references"><i>09</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 6 章　/　云数据库与 UMP</p><h1>把器材库搬上云，借还还能继续吗</h1><p class="lead">摄影社的借还系统跑在活动室的一台旧电脑上。周六要换电路，电脑必须搬走。负责人打算把数据库迁到云上，借还页面仍用原来的。上午九点开始复制，九点零五分有人归还了 17 号相机。等新库上线，这台相机到底在柜子里，还是在同学手上？</p></div>
+<section id="boundary">
+<h2><span>01</span>先看清到底在搬什么</h2>
+<p>借还页面有一个“确认归还”按钮。按下它，浏览器把借用单号交给应用程序。应用检查操作权限，向数据库发出一条修改语句，等事务提交，再把结果返回给浏览器。三件事可以在同一台电脑上做，也可以分别交给不同的机器。</p>
+<pre><code>浏览器        归还 17 号相机
+   ↓
+应用程序      核对身份，找到借用单 101
+   ↓
+数据库        把单 101 从借出改成已还</code></pre>
+<p>本章只把最下面一层移到远端。页面上按钮的位置不变，程序连接数据库的地址却要改。假如活动室断电时应用也跟着停机，那么即使数据库已经搬好，借还页面仍不能用。计划里还要给应用找到周六能正常运行的地方。<strong>判断服务能否工作，要从用户发出的第一步一直检查到结果返回。</strong></p>
+<h3>自己装，还是使用托管服务</h3>
+<p>租一台远程虚拟机，把 MySQL 安装包传过去，自己配置存储、升级、备份和恢复。这种方式把计算和存储等基础设施交给云平台，常归到 <strong>IaaS</strong>。虚拟机可以理解为平台从一批物理设备中划给你的、可独立运行操作系统的计算环境。</p>
+<p>另一种方式是在平台选一个数据库引擎和规格，申请一套能连接的数据库服务。平台负责底层部署，并按所选服务承担补丁、监控、备份等工作。这样的交付方式常称为<strong>数据库即服务</strong>（DBaaS），可以放在平台服务 PaaS 的语境里理解。若连借还程序都由供应商提供，社团只需登录使用，才更接近应用软件服务 SaaS。</p>
+<figure><table class="simple"><thead><tr><th>发生的事</th><th>托管平台通常能做</th><th>使用者仍要做</th></tr></thead><tbody>
+<tr><td>磁盘将满</td><td>提供指标和扩容能力</td><td>设告警，核算容量与费用</td></tr>
+<tr><td>数据库进程故障</td><td>按配置重启或切换</td><td>让应用重新连接，核对未决请求</td></tr>
+<tr><td>误把所有借用单改成已还</td><td>提供已有备份和恢复工具</td><td>确认错误时刻，验证恢复结果</td></tr>
+<tr><td>两人同时借同一相机</td><td>提供事务和约束机制</td><td>写出正确的条件和处理逻辑</td></tr>
+</tbody></table><figcaption>表 1　谁有能力处理，谁要作出判断。具体支持哪些管理操作取决于服务类型及选定配置。</figcaption></figure>
+<p>“关系数据库”说明数据怎样组织，“云数据库”说明服务怎样交付。原来的表、主键和 SQL 可以继续使用，前提是目标引擎支持这些特性。MySQL 搬上云，借用单仍能按行查询。若改成键值服务，就要重新考虑如何表示和访问数据。</p>
+<details class="check"><summary>本地电脑一直开着，迁移后页面却打不开。只检查云数据库的运行状态够吗？</summary><p>还要看浏览器能否到应用，应用能否解析新地址、连通端口、验证服务身份、通过数据库认证，最后是否有权限访问目标表。分别记录每一步最小测试的结果，才能缩小范围。</p></details>
+</section>
+<section id="instance">
+<h2><span>02</span>申请一个实例之前</h2>
+<p>一套可以独立连接和配置的运行环境，在许多托管关系数据库产品中叫作<strong>实例</strong>。假设社团申请一个 MySQL 实例，在里面建 <code>gear</code> 和 <code>events</code> 两个数据库。<code>gear</code> 里再建器材表 <code>item</code> 和借用单表 <code>loan</code>。请沿着这个顺序读一遍。</p>
+<pre><code>实例 gear-main
+├─ 数据库 gear
+│  ├─ 表 item
+│  └─ 表 loan
+└─ 数据库 events</code></pre>
+<p>程序连接时给出服务地址和端口，再用数据库账号选择有权访问的数据库。地址与端口合在一起说明到哪里建立连接，账号和权限决定进去以后能做什么。一个实例里有两个库，不意味着买了两份独立的计算资源。处理活动报表的长查询可能挤占同一实例上借还系统的时间。</p>
+<h3>靠近使用者，仍要防共同故障</h3>
+<p><strong>地域</strong>标识一片地理区域。地域内通常又划为多个<strong>可用区</strong>，尽量把可能一起断电、断网的设施分开。同一故障能同时影响的设备集合叫作<strong>故障域</strong>。两台虚拟机若在同一台物理机上，换两个机器名也挡不住宿主机故障。</p>
+<p>主应用与数据库之间往返频繁，通常先测互相访问的时间。如果一次借还要连续执行 8 次必须等上一步返回的远程操作，单次网络往返由 2 毫秒变成 32 毫秒，单算网络就多了 8 × 30 = 240 毫秒。把数据库处理器升级一倍也不会消除这些往返。合并查询或把应用布置得更近，可能更有效。</p>
+<h3>把一份容量申请算明白</h3>
+<p>假设当前表数据 18 GiB，索引 6 GiB，日志与临时工作区预留 4 GiB。索引相当于按关键字段额外整理的查找结构，也要占空间。之后每月表与索引合计净增 2 GiB。计划半年内不扩盘，并且到期时还有 20% 的总容量空闲。至少申请多少？</p>
+<div class="equation"><b>预计占用 = 18 + 6 + 4 + 6 × 2 = 40 GiB</b><span>所需总容量 = 40 ÷ (1 − 20%) = 50 GiB</span></div>
+<p>若直接算 40 × 1.2，得到 48。空闲 8 占总量 48 只有六分之一。这里的百分数以总容量为分母。实际还要核查备份是否另计费、日志保留期有多长，以及大表重建时需要多少临时空间。</p>
+<figure class="plate" id="cloud-size">
+<div class="interactive">
+<div class="cut-row"><label for="cs-month">规划 <output id="cs-m">6</output> 个月</label><input id="cs-month" max="18" min="1" type="range" value="6"/></div>
+<div class="cut-row"><label for="cs-disk">申请 <output id="cs-d">50</output> GiB</label><input id="cs-disk" max="90" min="30" step="5" type="range" value="50"/></div>
+<div class="cs-ruler"><i></i><i></i><i></i><b></b></div>
+<div class="counts"><span>已有 28</span><span data-cs-growth=""></span><span data-cs-free=""></span></div>
+<p class="response" data-cs-msg="" role="status"></p>
+<div class="actions"><button data-cs-plan="" type="button">调到最小可选容量</button><button class="quiet" data-cs-home="" type="button">复原</button></div>
+</div>
+<div class="printcase"><p>6 个月需 50 GiB。12 个月预计占 52 GiB，除以 0.8 至少要 65 GiB。若仍只配 50 GiB，连数据本身都差 2 GiB。</p></div>
+<figcaption>图 1　深色部分是已有占用和预留，浅绿是新增，灰色是剩余。竖线标在总容量的 80% 处。这里假设规格按 5 GiB 递增。</figcaption>
+</figure>
+<p>云平台能按需调节资源，减少一次性准备大量硬件的压力。调整仍可能需要等待、切换或数据复制。比较成本时，把运行时长、磁盘、备份、跨地点流量和人员维护分别列出。托管节省的工作量与每月账单是两项要单独核实的结果。</p>
+<details class="check"><summary>每月增长改成 3 GiB，规划仍为半年，还要留两成空闲，5 GiB 一档应选多少？</summary><p>预计占用 28 + 6 × 3 = 46 GiB。总量至少 46 ÷ 0.8 = 57.5 GiB。以 5 为步长向上取整，选 60 GiB。空闲 14 GiB，约占 23.3%，合格。</p></details>
+</section>
+<section id="ump">
+<h2><span>03</span>一条借还查询经过谁</h2>
+<p>课程用历史上的 MySQL 云平台方案 <strong>UMP</strong> 解释服务是怎样组织起来的。先抓住一个矛盾。用户希望地址始终不变，平台却希望随时能把用户的数据库从机器甲搬到机器乙。若应用把甲的物理地址写死，每次搬迁都要挨个修改应用。</p>
+<p>解决办法是在应用和后端之间放一个懂 MySQL 通信规则的<strong>代理</strong>（Proxy）。应用连接稳定入口，代理根据账号查找真正的实例。下面把平台里的路由信息缩成两行，最后一列是平台为每位使用者安排的查询上限。</p>
+<figure><table class="simple"><thead><tr><th>租户账号</th><th>主实例</th><th>副本</th><th>每秒查询上限</th></tr></thead><tbody><tr><td>photo</td><td>M1</td><td>M2</td><td>80</td></tr><tr><td>music</td><td>M3</td><td>M4</td><td>40</td></tr></tbody></table><figcaption>表 2　租户是共享平台上各自使用服务的组织或用户。两位租户都可能有一张名叫 loan 的表，账号归属决定去哪里找它。</figcaption></figure>
+<p>下面这条语句要求从借用单表取出单号 101 的状态。<code>WHERE</code> 后面的条件限制只查这个编号。它看不到 M1、M2，也无需知道物理主机名。</p>
+<pre><code>SELECT state FROM loan WHERE loan_id = 101</code></pre>
+<figure class="plate" id="cloud-path"><figcaption>图 2　比较应用发出的查询和管理员发出的备份任务。图中展示主要责任与消息的方向，省略缓存、连接复用和具体实现中的多次交互。</figcaption></figure>
+<div class="printcase"><pre><code>普通读   应用 → 入口分流 → Proxy → MySQL
+         应用 ←            Proxy ← 结果
+做备份   Web 控制台 → Controller → 任务消息
+         主机 Agent 执行 → 上报状态 → 控制台</code></pre></div>
+<h3>为什么除了代理还要有控制器</h3>
+<p>代理知道怎样接待这一条请求。谁来决定 photo 以后改去 M2，或者哪台机器有空间创建新实例？这是 <strong>Controller</strong> 负责的管理工作。它维护用户配置、资源和路由信息，安排实例创建、迁移、主备切换和备份等任务。</p>
+<p>真正登录到某台主机去检查数据库进程、执行备份的工作，则交给装在该主机上的 <strong>Agent</strong>。管理员点下 Web 控制台的按钮，只表示提出请求。控制器接受任务、代理进程执行成功、生成可恢复的备份文件，这几个时刻可能相距很久。为了避免把两个中文“代理”弄混，下面把 Agent 称作主机执行程序。</p>
+<blockquote>把箭头按对象分开。业务请求沿着访问路径读写用户数据。创建、调度、备份和配置变更沿着管理路径改变服务的运行状态。这两类工作也常分别称为数据面和控制面。</blockquote>
+<h3>四个支撑组件能互换吗</h3>
+<dl class="definitions">
+<dt>LVS</dt><dd>在统一入口后把不同连接分给多台代理。一个逻辑入口可以对应多台实体机器。读懂借用单 SQL、选择业务实例的工作留给 Proxy。</dd>
+<dt>Mnesia</dt><dd>在课程方案中保存管理用的元数据，包括账号、集群成员和路由表。查 photo 应去哪里，要用这些记录。查相机是否已还，要去用户的 MySQL 表。</dd>
+<dt>RabbitMQ</dt><dd>传递任务或变更通知。控制器可以通知各个代理更新路由。消息已经入队，不能证明每个接收方都已经执行。</dd>
+<dt>ZooKeeper</dt><dd>保存全局协调信息，帮助检测实例状态，在多个控制器中协调出一个负责调度的领导者。失联信号是启动核查的依据。</dd>
+</dl>
+<p>有两处专门负责观测。日志分析服务能沿着一次慢查询回看访问记录，信息统计服务则把每秒请求数、连接数和实例状态按时间汇总。发现“九点突然变慢”先看曲线找范围，再查那一分钟的具体语句。课程里还给负责全量与增量迁移的工具起名叫“愚公”，后面会亲手演算它所用的思路。</p>
+<details class="check"><summary>点备份后，管理页一直显示“处理中”，借还页面却能照常查表。该沿哪条线查？</summary><p>先查控制器是否生成了任务编号、任务是否投递、目标主机上的 Agent 是否接收、存储空间是否足够、结果有没有回传。普通查询正常只能说明这条数据访问路径可用，无法证明备份已经完成。最终还要在隔离环境里试恢复。</p></details>
+</section>
+<section id="sharing">
+<h2><span>04</span>读写分离、分片和资源隔离</h2>
+<p>周五晚，有 60 位同学反复刷新器材列表，还有 4 位管理员处理借还。数据库既忙着查，也忙着改。听到“多开一个实例就行”，先问加出来的实例该装哪些数据。</p>
+<h3>拷贝同一批记录，让一部分读请求改道</h3>
+<p>主库 M1 接受“101 已还”的写入。从库 M2 根据复制过来的更新修改自己的内容。若应用允许器材介绍晚几秒，可以把这类普通查询交给可读副本。若管理员刚刚还完相机就核对结果，他期待看见自己刚提交的状态，需要读当前主库，或者等副本赶上这次提交的位置。</p>
+<pre><code>09:05:00  M1 提交归还，记录位置推进到 42
+09:05:01  M2 只应用到 41，仍显示借出
+09:05:03  M2 应用到 42，开始显示已还</code></pre>
+<p>这里的位置是给教材中的操作编的顺序号。判断副本是否追上，必须看操作是否已经应用，光收到网络消息还不够。若将一个事务中相互依赖的两条语句随意发给不同机器，第二条可能看不见第一条修改。实际读写分离也要考虑事务上下文、锁和服务本身的能力。</p>
+<h3>把不同记录装进不同实例</h3>
+<p>当总表太大或写入压力过高，可以按器材编号把借用单分散到两个库。偶数编号落入分片 0，奇数编号落入分片 1。此时 17 号的全部记录可以直接送到 1 号分片。若请求只给借用单号 101，没有器材编号，现有规则就算不出分片。要么额外维护借用单号到分片的映射，要么把请求发给多个分片再合并。</p>
+<p>试着算全社团平均借用时长。分片 0 有一笔借了 8 天，分片 1 有三笔各借了 2 天。两个分片各自的平均数是 8 和 2，把它们再平均，得到 5 天。可把四张单摊开看，合计 14 天，平均只有 3.5 天。</p>
+<div class="equation"><b>总体平均 = 各分片时长之和 ÷ 各分片笔数之和</b><span>(8 + 6) ÷ (1 + 3) = 3.5 天</span></div>
+<p>课件所说的 SQL 解析、改写、分发、合并，在这里有了具体内容。代理要让每个分片发回时长总和和有效笔数，才有足够信息算全局平均。若还有没归还的记录，应先约定是否排除它们，让分子、分母使用同一路径筛选。对跨分片查询的支持程度取决于所用产品。</p>
+<h3>共用一台机器，怎样互不拖累</h3>
+<p>把机房、硬件条件等相似的资源编入一个池，平台从池中选负载较轻的主机安排实例。小租户可以共享一个实例，中等租户可以独占实例，大租户可能分到多个实例。资源调度解决“把谁放到哪里”，资源隔离解决“放好后最多能用多少”。</p>
+<p>两套 MySQL 进程共享物理机，可以通过 Linux 控制组（cgroups）等手段限制各进程组的处理器、内存和磁盘使用。若两个账号连进同一个 MySQL 进程，单靠限制进程就无法看出是哪位用户占满时间。此时可以在能识别租户的代理处按账号限制每秒查询数，称为 QPS。</p>
+<p>每秒完成的存储输入输出操作数常记作 IOPS。一次走索引的查询可能只需少量读取，一次全表扫描可能产生许多次磁盘操作。即使两个用户都是每秒 40 次查询，也不能直接给他们判成相同的磁盘压力。</p>
+<details class="check"><summary>photo 每秒请求 120 次，允许 80 次。只让超额请求等待，持续半分钟会怎样？</summary><p>若没有超时、取消或其他瓶颈，每秒积压 40 次，30 秒后积压 1,200 次。如果从此完全不再来新请求，按每秒 80 次还需 15 秒清空。实际要给等待队列设界限，避免无限堆积，并让应用控制重试频率。</p></details>
+</section>
+<section id="failure">
+<h2><span>05</span>主库失联的那几分钟</h2>
+<p>假设主库 M1 在 09:10:00 突然无法联系，副本 M2 最后一个确认已经应用的提交时间是 09:09:40。代理还能连到 M2。值班员建议立刻把所有写请求改到 M2，等 M1 回来再切回去。请先指出这个建议漏了哪两件事。</p>
+<p>第一，监测端连不上 M1，未必说明 M1 已经停机。如果一部分应用仍能连到它，贸然启用 M2 可能同时出现两个写入口。第二，M2 有 20 秒的记录尚待核实。如果这期间有人提交了另一笔归还，必须评估能否找回这笔修改。</p>
+<h3>把切换拆成可检查的动作</h3>
+<ol>
+<li><strong>发现。</strong>通过健康探测和协调服务发现异常，控制器核实受影响实例，暂停有风险的写入或把旧路由标成不可用。</li>
+<li><strong>隔离与核对。</strong>确保旧主无法再接受冲突写入，检查候选副本已经应用到哪里，确认是否满足本次恢复要求。若缺失部分不在可接受范围内，先设法找回日志。</li>
+<li><strong>接管。</strong>让新主成为唯一写入口。控制器更新路由表，借消息系统通知各代理。检查不同代理看到的路由是否一致，处理旧连接和连接池。</li>
+<li><strong>验证。</strong>通过应用创建一条测试借用单，再从需要保证新鲜度的入口读回。对于切换时超时的真实操作，用原请求编号核对，避免再次借出。</li>
+</ol>
+<p>旧主回来以后，先让它处于受控状态。检查它是否存在新主缺失的提交，决定如何核对或重建，然后让它追上新主。课程中还有一次计划切回的过程，赶上后短暂停写，核对最后的进度，再切换路由。真实部署也可以继续让 M2 做主，避免为恢复原来的名字再制造一次中断。</p>
+<h3>恢复有两把尺子</h3>
+<p>假设最后只能恢复到 09:09:40，09:10:00 开始中断，09:13:30 恢复业务。先在时间轴画出三个点，两个相邻间隔分别是 20 秒、3 分 30 秒。</p>
+<figure><table class="simple"><thead><tr><th>要问什么</th><th>事先目标</th><th>本次实测</th></tr></thead><tbody><tr><td>最多能接受丢多久的数据</td><td>RPO 为 30 秒</td><td>回退 20 秒，达标</td></tr><tr><td>中断后多久必须恢复服务</td><td>RTO 为 3 分钟</td><td>耗时 210 秒，超出 30 秒</td></tr></tbody></table><figcaption>表 3　恢复点目标 RPO 从故障点往前看，恢复时间目标 RTO 从故障点往后看。示例要求由社团自定。</figcaption></figure>
+<p>数据库进程起来的那一秒，应用可能还在等待旧连接超时。要按业务能否完成借还判定服务恢复。复制落后 20 秒也无法直接推出丢了 20 笔记录，必须按实际提交清单逐笔核对。</p>
+<h3>为什么有了主备还要备份</h3>
+<p>若管理员在 10:20 错误地批量修改所有借用单，这条合法操作也会复制到备用库。切换到备用库，往往还能看见同样的错误。若保留了 10:00 的一致备份和之后完整的变更日志，可以在隔离环境恢复到错误发生之前，再对照错误之后的真实借还，选择性修复受影响记录。</p>
+<p>恢复练习至少保留三类证据。备份对应的时间和日志能衔接的起点，恢复出来的行数与关键业务记录，从发起恢复到实际借还成功的耗时。看到控制台显示“备份成功”，还不能据此填写恢复用时。</p>
+<details class="check"><summary>主库不可达，副本可以正常查询，是否应马上允许它接受借出请求？</summary><p>要先验证旧主写权限已受控，副本的数据进度符合要求，并完成正式提升和路由更新。能查表只证明该副本具备读取能力，无法推断写入授权、完整性以及其他客户端都走哪条路。</p></details>
+</section>
+<section id="products">
+<h2><span>06</span>遇到不同云产品，先认职责</h2>
+<p>课程同时介绍过基础设施、关系数据库和非关系数据库。复习时，把每种服务对应到借还项目中的一件具体工作，比按厂商背一串产品名称容易。</p>
+<figure><table class="simple"><thead><tr><th>手里有什么</th><th>会把它放在哪里</th></tr></thead><tbody>
+<tr><td>借还程序</td><td>可运行在 EC2 一类计算实例上，由应用进程处理请求。</td></tr>
+<tr><td>每台相机的原始照片</td><td>可放进 S3 一类对象存储，用对象键取回文件内容，表里保留引用。</td></tr>
+<tr><td>有关联的器材表与借用单</td><td>可以评估 Amazon RDS、阿里云 RDS、Google Cloud SQL 等托管关系服务，先核对支持的数据库引擎。</td></tr>
+<tr><td>以设备编号查一份状态对象</td><td>可以评估 DynamoDB 一类支持键值与文档访问的服务，先把查询键设计清楚。</td></tr>
+</tbody></table><figcaption>表 4　表中列的是候选用途。旧课件还用 SimpleDB 举例，读产品演进时要区分早期的 Dynamo 设计与后来的托管服务 DynamoDB。</figcaption></figure>
+<p>例如在 Amazon RDS 的<a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html">单备用实例多可用区部署</a>中，同步备用实例用于故障切换，不能直接拿来分摊只读查询。专门设置的<a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html">只读副本</a>可以接读请求，通常异步更新。学习 UMP 时画过的“把读分给从库”不能直接移植到每种高可用部署。</p>
+<h3>再读一次旧课件里的 SQL Azure</h3>
+<p>课件第 56～59 页用一套历史模型区分逻辑组织和物理位置。假设用社团编号作划分键，同一个社团的器材表记录和借用单记录具有相同的键值。在这个模型里，一组相关表组成表格组，同一划分键值的相关行组成行组。让常在同一事务里更新的数据靠在一起，可以减少跨机器协调。</p>
+<p>继续按划分键的顺序把多组行装进分区。分区可以整体复制、迁移和重新分配。即使社团编号不变，它所在的物理服务器也可能改变。负责保存各副本的是 SQL Server 实例，维护分区映射的是全局分区管理器，引导连接的是协议网关，跟踪机器状态和帮助选主的是分布式基础部件 Fabric。</p>
+<p>把它与 UMP 对照，能看出类似的问题需要类似的分工。谁知道数据放在哪里，谁接受连接，谁在机器失效后重新安排服务。旧图中的事务边界、机器数量和副本数量属于教学模型。选择实际服务时要查看<a href="https://learn.microsoft.com/en-us/azure/azure-sql/database/sql-database-paas-overview?view=azuresql">当前 Azure SQL Database 的部署与服务说明</a>。</p>
+<details class="check"><summary>“已经开通了托管关系数据库，所以照片、查询服务和借还程序都迁好了。”这句话漏掉什么？</summary><p>托管实例主要承担数据库工作。照片对象、运行应用的环境、程序连接配置、用户访问入口仍需逐一核对。可以先用一台指定器材做测试，既查到记录，又能打开对应图片，最后能完成一次借还，三者缺一不可。</p></details>
+</section>
+<section id="migration">
+<h2><span>07</span>从九点的快照追到现在</h2>
+<p>回到开头的难题。假设源库九点整能提供一份一致的快照。所谓一致，指这一份数据对应同一个已经提交的逻辑时点，复制到一半出现的新交易不会混入其中。和快照一起记下变更日志的位置 40。此时表里只有两笔。</p>
+<pre><code>单号    器材    状态
+101      17     借出
+102      23     已还</code></pre>
+<p>把这两行以及表结构复制到目标库，称为<strong>全量迁移</strong>。复制期间借还照常进行。为了在不丢记录的情况下追上源库，从和快照衔接的位置开始，继续取得之后提交的变更，按正确顺序应用到新库。这一步叫<strong>增量迁移</strong>。在 MySQL 中，可以借助二进制日志 binlog 获取变更。</p>
+<figure><table class="simple"><thead><tr><th>位置</th><th>时间</th><th>源库提交的内容</th></tr></thead><tbody>
+<tr><td>41</td><td>09:02</td><td>新增单 103，借出 25 号</td></tr>
+<tr><td>42</td><td>09:05</td><td>单 101 归还 17 号</td></tr>
+<tr><td>43</td><td>09:06</td><td>经核实单 102 是测试数据，删除</td></tr>
+</tbody></table><figcaption>表 5　每个位置代表一个完整提交。实际迁移工具需要记录精确的日志坐标或事务标识，并保持事务边界。</figcaption></figure>
+<p>请先只比较总行数。源库加了一行又删了一行，九点零六分仍有两行。若只靠“行数一样”就把应用切过去，恰好错过了最关心的那台相机。</p>
+<figure class="plate" id="cloud-move">
+<div class="interactive">
+<div data-cm-table=""></div>
+<div class="actions"><button data-cm-op="full" type="button">装入快照</button><button data-cm-op="log" type="button">追一笔</button><button data-cm-op="lose" type="button">中途断线</button><button data-cm-op="resume" type="button">按进度重连</button><button data-cm-op="stop" type="button">暂停源库写入</button><button data-cm-op="check" type="button">逐单核对</button><button data-cm-op="go" type="button">切到新库</button><button class="quiet" data-cm-op="reset" type="button">重来</button></div>
+<p data-cm-state=""></p><p class="response" data-cm-note="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>目标位置    单 101     单 102    单 103
+40          借出        已还      缺
+41          借出        已还      借出
+42          已还        已还      借出
+43          已还        缺        借出</code></pre></div>
+<figcaption>图 3　从九点零六分回看迁移。先装入快照，核对一次，再追一笔并模拟断线。这里假设每次提交和对应的迁移进度一起保存，源库在 43 后没有新增交易。</figcaption>
+</figure>
+<h3>在实验里故意犯两次错</h3>
+<p>第一次在装入快照后立刻尝试切换。看见相同行数，逐单核对却有三处差异。第二次追到位置 41 后断线。若从头重复直接执行新增，单号 103 会遇到主键冲突。若自作主张从 43 开始，单 101 的归还又会被跳过。此时最有价值的记录是<strong>最近一个已经完整应用并保存的进度</strong>。从 41 恢复，下一笔要应用 42。</p>
+<p>如果源库每分钟产生 30 笔修改，目标每分钟只能应用 25 笔，初始落后 200 笔，10 分钟后反倒落后 250 笔。若提高到每分钟 50 笔，净追赶速度为每分钟 20 笔，理论上 10 分钟能追平。复制完全部旧数据只是到达追赶阶段。</p>
+<h3>在真正连接 RDS 之前</h3>
+<ol>
+<li><strong>预检。</strong>列出源库版本、字段编码、时区、索引、主键、视图和触发器。用最小必要权限建立临时迁移账号，限制来源网络，按服务要求启用并验证加密连接。凭据单独保管。</li>
+<li><strong>核实日志。</strong>采用基于行变更的迁移工具时，先检查源库是否提供所需的二进制日志格式，保留时间能否覆盖全量复制和意外中断。课件的 ROW 指按行记录变化。可用下方只读查询核实相应配置，再对照所用工具的<a href="https://www.alibabacloud.com/help/en/dts/user-guide/precheck-on-the-binary-logging-of-the-source-database">迁移预检要求</a>。</li>
+<li><strong>演练。</strong>在隔离目标执行一次完整迁移，核查结构、总量、分组结果、逐键差异和典型业务。演练一次中途停止与继续，确认迁移工具不会把测试写回生产库。</li>
+</ol>
+<pre><code>SHOW VARIABLES LIKE 'log_bin';
+SHOW VARIABLES LIKE 'binlog_format';
+SELECT state, COUNT(*) AS n
+FROM loan
+GROUP BY state;</code></pre>
+<p>如果发现配置不符，应由负责数据库的人员按实际版本安排调整和验证。校验时还要确认两边比较的是同一提交位置。在源库不断写入时，先后查两边的总量，差异也可能仅仅来自两个查询之间的新交易。</p>
+<h3>最后一步由谁接收写入</h3>
+<p>一种容易演练的办法是短暂停止源库新写，等进行中的事务结束，记录最终位置，等目标完全追上后做最后核对。再让应用改连目标，刷新旧连接，检查能否借出、归还和查到结果。切换期间保持唯一写入口，旧库暂时只读，保留迁移日志和恢复点。</p>
+<p>若新库尚未接收任何独有写入，验证失败时可以按预案恢复原入口。若目标已经新增单 104，旧库没有这条记录，直接改回旧地址就会漏单。需先控制继续写入，核对目标独有变更，按既定反向同步或修复流程补齐，验证后再放行。验收结束后回收临时权限。</p>
+<details class="check"><summary>变更日志的位置 42 已经从源端清理，目标只追到 41。可以把进度改成 42 再继续吗？</summary><p>不能。手改进度只会把缺口藏起来。应从可靠的归档日志补齐缺失范围，或者重新获取带正确起点的一致快照并重做增量。最后检查 101 的相机状态，不能只检查目标显示的位置编号。</p></details>
+</section>
+<section id="practice"><h2><span>08</span>独立练习</h2>
+<article class="problem" id="task-06-1"><h3>1. 哪个程序在等谁</h3><p>应用能连到统一入口，查表正常。管理员新发起的两次备份都停在“已投递”。另一台主机上的备份正常。请从 UMP 的职责分工给出排查顺序。若突然有一条慢查询，应该查同一套证据吗？</p>
+<details><summary>查看推导与自查</summary><p>先在控制器按编号核对任务的目标实例与主机。再核对消息队列是否仍有对应的待处理任务，目标机器上的 Agent 是否在线、能否接收、是否具备写入备份存储的条件。若已经执行成功，继续查状态回传。另一台正常说明故障可能局限于目标主机或它的路径，仍需逐项证实。</p><p>慢查询沿业务访问路径调查。先对齐时间，看是否恰逢备份造成磁盘压力，再比较代理侧访问时间、对应实例的慢查询记录和资源曲线。单凭两个时间相邻无法断言备份就是原因。</p></details></article>
+<article class="problem" id="task-06-2"><h3>2. 给三家社团分配资源</h3><p>两家小社团共享一个实例，第三家独享一个实例，三个租户都在一台物理机上。一个小社团开始频繁提交导出查询。给整个共享进程设上限，能保证另一个小社团仍有服务吗？应同时观察哪两种工作量？</p>
+<details><summary>查看推导与自查</summary><p>进程上限能约束两个实例之间的竞争，但同一个进程内仍可能被一家用光。要在识别用户的代理入口分别设置配额，还可以对代价高的导出任务单独排队或挪到低峰。</p><p>同时看 QPS 和实际消耗，例如磁盘 IOPS、读取字节数和处理器时间。一次导出可能比成百上千次按键查询更重。若导出量不大却拖慢其他查询，还要检查是否持有长时间的锁。</p></details></article>
+<article class="problem" id="task-06-3"><h3>3. 分片之后到底借了几天</h3><p>三个分片分别有 2、3、5 笔已归还记录，平均时长分别为 7、4、2 天。另有两笔未归还，时长为空。统计口径是已归还的平均时长。请算正确结果，并说明每个分片应该上交哪些数。</p>
+<details><summary>查看推导与自查</summary><p>每个分片上报符合条件的总时长和有效笔数，分别为 (14,2)、(12,3)、(10,5)。相加得到 36 天和 10 笔，平均 3.6 天。直接平均三个平均数得到约 4.33 天，错误地让不同笔数的分片具有相同权重。</p><p>未归还的两笔不属于统计对象。若时长求和自动忽略空值，分母却使用未筛选的所有行数，结果会误算为 36 ÷ 12 = 3 天。实际最好上报原始总量，避免用已经四舍五入的分片平均数还原。</p></details></article>
+<article class="problem" id="task-06-4"><h3>4. 一次恢复演练合格吗</h3><p>14:20:00 开始中断，最后恢复出的提交在 14:18:30。新主 14:22:10 已经能查表，14:24:40 应用才成功完成一借一还。业务要求 RPO 不超过 1 分钟，RTO 不超过 5 分钟。分别给出结论，以及应该优先改进的环节。</p>
+<details><summary>查看推导与自查</summary><p>恢复点比故障早 90 秒，超出目标 30 秒。服务从中断到业务验证完成共 280 秒，在 300 秒内达标。数据库可查到业务恢复之间还有 150 秒，不能直接忽略。</p><p>优先检查日志持久化、复制落后和可恢复进度。只加快应用重连可缩短中断，却不能补回缺失的修改。还应核对最后 90 秒到底有哪些提交需要修复。</p></details></article>
+<article class="problem" id="task-06-5"><h3>5. 追得上不断产生的新记录吗</h3><p>全量复制时源库平均每秒新增 12 笔修改，复制持续 15 分钟，这期间暂未应用增量。之后目标每秒应用 30 笔，源库继续每秒写 12 笔。估算追平时刻。若追赶阶段中途停了 2 分钟，源端照常写，最终比原计划多花多久？</p>
+<details><summary>查看推导与自查</summary><p>初始积压 12 × 900 = 10,800 笔。净追赶速度为每秒 18 笔，因此追赶需要 600 秒，加上最初 15 分钟，从开始到追平共 25 分钟。</p><p>停 120 秒期间又产生 1,440 笔，这部分另需 80 秒。总延误为 120 + 80 = 200 秒，即 3 分 20 秒。也可以算暂停少处理了 30 × 120 笔，以净速度 18 补回。假设停顿发生在原本积压尚未清空时，各阶段速率恒定。</p></details></article>
+<article class="problem" id="task-06-6"><h3>6. 同样是 1,200 行，能不能放行</h3><p>两边行数都是 1,200，借出和已还也都各 600。抽查发现源库单 81 已还、单 82 借出，目标恰好相反。迁移工具却显示“已完成”。写下放行前的检查顺序。若新库已经独自接收了十笔新借用，怎样处理回退？</p>
+<details><summary>查看推导与自查</summary><p>两个状态对调后，分组计数仍然相同。先确认双方使用同一截止位置，核查 81、82 的源记录、变更日志和目标应用进度。再按唯一单号逐项对比器材编号、状态和更新时间，检查缺行、多行与字段差异，并验证同一器材不能同时存在两张有效借用单。差异解释并修复前暂停放行。</p><p>若新库已有独有写入，先停止并发变更，保存可恢复副本，提取这十笔的编号、顺序和实际影响。安全地补到将要接管的一侧，处理冲突并再核对，最后才恢复唯一写入口。直接切地址会丢失刚刚接受的业务。</p></details></article>
+
+</section>
+<section id="references"><h2><span>09</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 6 章，印刷页 119–133。</p>恢复指标可对照<a href="https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/disaster-recovery-dr-objectives.html">恢复目标的定义</a>。应用接入前还应查看相应服务的<a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html">数据库加密连接说明</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频补充容灾和数据同步。UMP 流程采用课件案例。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1Fy411v79V/?p=1&amp;t=9">P1　00:09</a></td><td>旁例 · 跨地点容灾</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1AiASeVEzJ/?p=1&amp;t=15">P1　00:15</a></td><td>旁例 · 用 DataX 做数据同步</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Welcome.html">关系数据库托管服务</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="05.html"><small>上一章</small>NoSQL 数据库</a><a href="07.html"><small>下一章</small>MapReduce 批处理 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html" aria-current="page"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="06.js?v=2"></script>
+</body></html>

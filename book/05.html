@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="小剧场的第七排只剩 12 号。你刚在手机上选好它，页面显示“预订成功”。朋友晚了几秒，在售票处的屏幕上却看见那个座位仍是空的。你们谁看错了？如果朋友也点下确认，系统该怎样回答？">
+<title>NoSQL 数据库 · 同一个座位，为什么还能选两次 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="05.css?v=2">
+</head>
+<body data-chapter="5" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 5 章　NoSQL 数据库</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 5 章　NoSQL</a>
+<a href="#copies"><i>01</i><span>同一个字段有了两份</span></a>
+<a href="#models"><i>02</i><span>用四个问题选数据模型</span></a>
+<a href="#transaction"><i>03</i><span>一张票要求哪些修改一起成功</span></a>
+<a href="#partition" class="exam"><i>04</i><span>两厅失联，西厅敢回答吗</span></a>
+<a href="#base" class="exam"><i>05</i><span>哪些结果可以晚一点到</span></a>
+<a href="#session" class="exam"><i>06</i><span>刷新一次，怎么又退回去了</span></a>
+<a href="#quorum" class="exam"><i>07</i><span>用五台机器推出读写交集</span></a>
+<a href="#document"><i>08</i><span>动手验证两个人同时选座</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+<div class="note-index"><span class="dot"></span> 课件明确标注的重点<br><a class="practiceLink" href="../classic.html#focus/group5">做本章专项题 →</a></div></nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 5 章　/　NoSQL 数据库</p><h1>同一个座位，为什么还能选两次</h1><p class="lead">小剧场的第七排只剩 12 号。你刚在手机上选好它，页面显示“预订成功”。朋友晚了几秒，在售票处的屏幕上却看见那个座位仍是空的。你们谁看错了？如果朋友也点下确认，系统该怎样回答？</p></div>
+<section id="copies">
+<h2><span>01</span>同一个字段有了两份</h2>
+<p>先把范围缩到今晚这一场。给座位写一个唯一编号 <code>F1#07#12</code>，依次表示场次、排和列。再给它配一个状态，起初记作“空”。选座成功，状态就改成“已订”。在一台机器里，只要所有人都通过同一个入口检查和修改这条记录，问题很容易描述清楚。</p>
+<p>开票时一秒涌来 9,000 次座位图查询。假设一台机器每秒可处理 5,000 次。若只能排队，每秒新积压 4,000 次。于是工作人员在东厅、西厅各留一份数据，让两边各分担 4,500 次读取。负担轻了，同一个字段也多了一份需要更新的拷贝。</p>
+<figure><table class="simple"><thead><tr><th>时刻</th><th>东厅</th><th>西厅</th></tr></thead><tbody>
+<tr><td>19:00:00</td><td>空</td><td>空</td></tr><tr><td>19:00:01</td><td>已订，返回成功</td><td>空</td></tr><tr><td>19:00:03</td><td>已订</td><td>读到空</td></tr><tr><td>19:00:06</td><td>已订</td><td>收到更新，已订</td></tr>
+</tbody></table><figcaption>表 1　这一次更新向西厅传播用了 5 秒。假设东厅确认后才把修改发给西厅，期间没有别人改动该座位。</figcaption></figure>
+<p>两份拷贝叫<strong>副本</strong>。表中从东厅确认到西厅追上的 5 秒，是这次更新相对于西厅的<strong>不一致窗口</strong>。若你恰好在第 3 秒问西厅，它能认真查完自己的数据，仍然给出过时的答案。</p>
+<p>另一个扩展方法是把今晚场和明晚场分给不同机器，每台只负责一部分数据。这叫<strong>分片</strong>。分片能摊开数据量，复制能让同一份数据有多个去处。今晚的同一个热门座位仍可能成为瓶颈。两种办法可以组合，推理时要先圈定一个键，再看这个键有几份副本。</p>
+<h3>为什么出现这么多种数据库</h3>
+<p>剧场同时面对三类增长。几年下来，历史订单可能超过一台机器的容量。开票的几分钟里，请求数远高于平时。演出资料又常常变样，音乐会要列曲目，话剧要写角色表，线上场还有多条字幕轨。它们分别把压力施加在<strong>容量、并发和数据结构</strong>上。</p>
+<p>关系数据库按表、行、列组织信息，能利用约束表达规则，用 SQL 把多张表连接起来。面对不同的访问方式，人们还发展出许多以键、文档、列族或图为中心的数据库，常统称为 <strong>NoSQL</strong>，也常解释为 Not Only SQL。它们在分布方式、查询能力和一致性承诺上差别很大。名称本身不能告诉我们一张票会不会被卖两次。</p>
+<details class="check"><summary>把全部场次平均分给两台机器，读请求就一定各占一半吗？</summary><p>如果 9,000 次里有 8,000 次集中在今晚场，负责这一场的机器至少要承担 8,000 次，已经超出示例的处理能力。平均分数据量与平均分请求量要分别验证。</p></details>
+</section>
+<section id="models">
+<h2><span>02</span>用四个问题选数据模型</h2>
+<h3>拿着取票码，能找到订单号吗</h3>
+<p>假设后台有一张临时对照表，输入取票码 <code>K8D2</code> 就拿到订单编号 <code>O91</code>。访问时已经知道完整的键，直接查值就好。<strong>键值数据库</strong>适合这种路径。Redis 还提供多种值结构和过期机制，下面仅使用字符串。</p>
+<pre><code>SET pickup:K8D2 O91 EX 600
+GET pickup:K8D2</code></pre>
+<p>第二行在键有效期间可取到 O91，600 的单位是秒。映射到期只说明临时入口失效，订单是否已取消要查权威记录。如果反过来只给出订单号，要求找所有取票码，原来的键就帮不上直接定位的忙。</p>
+<h3>把第七排从左到右读出来</h3>
+<p>以 <code>F1#07#01</code> 到 <code>F1#07#24</code> 做定长行键，可以把这排座位连续放在键序上。把状态放进 <code>sale:state</code>，把偶尔出现的视线遮挡说明放进 <code>note:view</code>。这是上一章 HBase 的<strong>列族模型</strong>。扫描到 <code>F1#08#</code> 之前就能得到这一排。若频繁按遮挡原因倒查所有场次，还要另想索引或分析方案。</p>
+<h3>一场演出，曲目和演员怎样跟着取回</h3>
+<p>把一场音乐会的资料写成一个带内部结构的对象，列表用方括号，字段和值一一对应。</p>
+<pre><code>{
+  "_id": "F1",
+  "kind": "音乐会",
+  "program": ["序曲", "组曲"],
+  "hall": {"room": "东厅", "seats": 120}
+}</code></pre>
+<p><strong>文档数据库</strong>可以理解对象内部的字段。例如使用 MongoDB 时，可以按 <code>hall.room</code> 查东厅的演出，并为常查的字段建索引。另一场话剧可以有 <code>roles</code> 而没有 <code>program</code>。字段灵活，仍要约定座位数用整数，不能一份写 120，另一份写“约一百二十”。</p>
+<p>一份文档适合容纳一起读取、有自然边界的内容。把所有观众的留言都嵌进演出文档，活动越火，单份文档越大，修改也越来越集中。可以把留言单独成集合，保存所对应的场次编号。</p>
+<h3>同台过的演员还和谁合作过</h3>
+<p>把演员和演出看作点，把出演关系画成线，就得到<strong>图</strong>。图数据库如 Neo4j 可以沿这些关系遍历。看下面三场演出，先只用铅笔沿线走。</p>
+<pre><code>演员甲 ── 场次 F1 ── 演员乙
+演员乙 ── 场次 F2 ── 演员丙
+演员甲 ── 场次 F3 ── 演员丁</code></pre>
+<p>从甲走两条边，经过 F1、F3，去掉甲自己，得到乙和丁。再由乙经过 F2 才能到丙。因此“合作伙伴的合作伙伴，排除已同台者和自己”的答案只有丙。把同一个演员在不同场次出现的位置看成同一个点，才连得通这条路径。</p>
+<blockquote>选型时先补全一句话。我已知什么，沿什么关系寻找，需要一次拿回多少内容，修改时哪些值必须共同生效？</blockquote>
+<details class="check"><summary>把上面的演出对象转成一长串文本，存到键值库，能否按场次编号打开？还能否直接按厅名检索？</summary><p>只要以场次编号为键，就能取回整段文本。若只使用普通键值接口，服务端不了解文本中的厅名。得维护“厅名到场次”的另一张索引、使用具备相应查询能力的扩展，或逐份解析。这才是判断访问方式的依据。</p></details>
+</section>
+<section id="transaction">
+<h2><span>03</span>一张票要求哪些修改一起成功</h2>
+<p>先让两个售票员同时操作<strong>同一台</strong>数据库。每人先读状态，确认空闲后再写。第一位刚读完还没动手，第二位也读到空。接着两人分别提交订单。即使这台机器从未掉线，仍可能多出一张票。</p>
+<figure><table class="simple"><thead><tr><th>轮次</th><th>窗口甲</th><th>窗口乙</th></tr></thead><tbody>
+<tr><td>1</td><td>读到空</td><td>等待</td></tr><tr><td>2</td><td>填单</td><td>读到空</td></tr><tr><td>3</td><td>写入订单 O91</td><td>填单</td></tr><tr><td>4</td><td>已出票</td><td>写入订单 O92</td></tr>
+</tbody></table><figcaption>表 2　检查和修改之间存在空隙。最后座位表上哪怕只剩一个编号，也可能已经给两个人发出了凭证。</figcaption></figure>
+<p>可以把“仍为空”写进修改条件，由数据库在执行修改时检查。下面以普通关系表为例，约定场次和座位组成唯一键。程序绑定参数后，在一个事务里先执行这一步。</p>
+<pre><code>UPDATE seats SET holder = 'O91'
+WHERE show_id = 'F1' AND seat = '07-12'
+  AND holder IS NULL</code></pre>
+<p>影响一行，才接着写入订单明细，成功后提交。影响零行，先查当前状态，不能直接给本次请求出票。若插入订单时出现错误，回滚本次事务，把刚才占用的位置一起撤销。实际并发下还可能收到冲突错误，程序也要处理。可以再给有效票建立唯一约束，让遗漏了检查的另一条程序路径也不能重复出票。</p>
+<h3>用一次故障分别理解 ACID</h3>
+<dl class="definitions">
+<dt>原子性 A</dt><dd>把占座和写订单组成一个事务。插入订单失败后回滚，不能只留下占座这一半。</dd>
+<dt>一致性 C</dt><dd>提交前后都要满足约定的有效状态。例如同一场同一座至多有一张有效票。需要正确的约束和业务逻辑把规则表达出来。</dd>
+<dt>隔离性 I</dt><dd>决定并发事务能看到彼此的哪些中间结果。若要求结果等价于某种串行执行，要有相应隔离级别或具体的并发控制，默认级别未必给出这种保证。</dd>
+<dt>持久性 D</dt><dd>事务已成功提交，经历承诺范围内的故障后仍可恢复提交结果。给顾客出示成功前，要弄清系统等待了哪种持久化确认。</dd>
+</dl>
+<p>换成在两个账户间转 20 元，起点 80 和 30，终点 60 和 50。两次修改共同生效体现原子性。总额前后都是 110 是一个可核对的约束。如果程序把两行都加 20，即使两步一起成功，总额也会变成 150。原子性本身无法修好写错的业务规则。</p>
+<details class="check"><summary>顾客按了两次提交。每一次都完整地执行了一个事务，还有可能多扣一次款吗？</summary><p>可能。两个事务都正确执行，与同一笔业务只能生效一次是不同要求。给一次购买固定的请求编号，再通过唯一约束和已有结果查询识别重试。要让外部支付操作也遵守相同业务编号，或另做核对和补偿。</p></details>
+</section>
+<section id="partition">
+<h2><span>04</span>两厅失联，西厅敢回答吗</h2>
+<p class="flag">课件第 25～32 页　重点理解 CAP 与产品示意图</p>
+<p>回到两厅。两台机器都在运行，顾客仍能分别访问，就在此时连接两厅的线路断了。任意一边发出去的消息都可能到不了另一边。这叫<strong>网络分区</strong>。上一章把一张大表切成多个 Region 是主动划分数据，这里是通信发生故障。</p>
+<h3>先让西厅闭上眼睛</h3>
+<p>你现在是西厅机器。线路断开前，座位是空的。断开后你没收到任何更新。接下来有两种可能。第一种，东厅没人订票。第二种，东厅有人订了，而且东厅已经告诉他操作成功。你手里的记录、收到的消息以及面前顾客的问题，在这两种情况下完全相同。</p>
+<figure class="plate" id="ns-proof"><figcaption>图 1　切换两段历史，观察右侧西厅收到的消息。两次读请求发出前，东厅的操作都已结束，期间没有撤订。</figcaption></figure>
+<div class="printcase"><table class="simple"><thead><tr><th>历史</th><th>西厅可见</th><th>读的正确答案</th></tr></thead><tbody><tr><td>东厅无人预订</td><td>旧值空，未收消息</td><td>空</td></tr><tr><td>东厅已确认预订</td><td>旧值空，未收消息</td><td>已订</td></tr></tbody></table></div>
+<p>返回“空”，第二种历史会错。猜“已订”，第一种历史会错。要保证始终正确，西厅就得等能够核实的消息，或者拒绝这次查询。如果线路一直不通，顾客不一定能拿到一个有效的座位状态。另一种办法是从一开始就限制东厅的写入，也会有请求无法完成。</p>
+<h3>从这两段历史读出 CAP</h3>
+<dl class="definitions">
+<dt>一致性 C</dt><dd>这里指线性一致性。所有操作看起来都在发出请求到获得回应之间某一刻生效，像共同操作同一份数据。一次写已经完成，此后开始的读在没有新写时必须看见它。相互重叠的操作可以有不止一种合法顺序。</dd>
+<dt>可用性 A</dt><dd>按经典模型，向仍正常运行的节点发出的每个有效请求最终都能得到符合操作要求的答复。直接报“服务不可用”不能当作成功完成读取。工程上的延迟上限和全年可用率是另行定义的指标。</dd>
+<dt>分区容忍 P</dt><dd>即使节点间的消息可能长期传不过去，也要讨论系统能继续兑现哪些承诺。不能假定两台机器永远相互可达。</dd>
+</dl>
+<p>如果网络允许长期分区，两边就无法同时保证上述 C 与 A。这个推理依赖<strong>两个外部历史在一侧无法区分</strong>。正常通信时可以协调，读写本来就可能又快又正确。“三选二”这句口诀省掉的恰恰是出题时最容易变化的条件。</p>
+<h3>把第 32 页的图读成动作</h3>
+<p><strong>CP 的例子。</strong>让东厅所在的多数一侧继续处理主记录，失去确认条件的一侧暂停相应操作。选择确认座位时，宁可提示稍后再试，也不签发相互冲突的票。这里假定有足够的协调节点能选出唯一有权接受修改的一侧。若总共只有两票且需要严格多数，断成一比一时，两边都凑不够。</p>
+<p><strong>AP 的例子。</strong>两边都能给出演出介绍或最近收到的座位图。西厅可继续展示旧状态，代价是顾客可能看见已售座位仍亮着。若进一步允许两边独立出票，稍后合并出一个“最终持有人”也无法让两张已经发出的票同时兑现。</p>
+<p><strong>CA 的例子。</strong>先只讨论单机，或者明确排除网络分区，便可以在剩下的假设中同时追求一致和可用。把多个地点放进来以后，还得重新回答网络断开怎么办。</p>
+<aside class="margin"><b>课堂归类和实际承诺</b>课程示意图把 HBase、MongoDB、Redis 放在 CP 一侧，把 Cassandra、CouchDB、DynamoDB、Riak 等放在 AP 一侧。按图识别时可沿用这组例子。分析实际请求时，要写明版本、拓扑和配置。<a href="https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/">Redis Cluster 文档</a>明确说明异步复制时存在已确认写入丢失的情形。<a href="https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html">Cassandra 的一致性级别</a>也能按请求选择。</aside>
+<details class="check"><summary>西厅显示“已售”，东厅没有改动，两边碰巧显示一致。这足以证明系统具备 C 吗？</summary><p>一个观察结果只能说明这一次没有发现冲突。要宣称具备保证，必须说明所有允许的执行历史都符合要求。反过来，只要找到一次写已成功、后来开始的读却返回旧值，且中间没有新写，就足以推翻该操作具备线性一致性的说法。</p></details>
+</section>
+<section id="base">
+<h2><span>05</span>哪些结果可以晚一点到</h2>
+<p class="flag">课件第 33～36 页　重点理解 BASE 与 ACID 的关系</p>
+<p>从顾客按下确认到他看到全部结果，实际有很多工作。座位要锁定，订单要生成，大厅屏幕要更新，观众还等着一封提醒邮件。假设邮件服务停机五分钟，你愿意让所有人都买不了票吗？</p>
+<p>可以先在一次本地事务里写好订单和一条“待通知”记录。事务提交后，后台程序读取这条记录，尝试发邮件和更新展示。失败则保留任务，稍后重试。这一安排把“订单已成立”和“通知已送达”变成了可以分别观察的两个状态。</p>
+<figure><table class="simple"><thead><tr><th>时间</th><th>订单 O91</th><th>通知任务 N91</th></tr></thead><tbody>
+<tr><td>19:00</td><td>已提交</td><td>待发送</td></tr>
+<tr><td>19:01</td><td>已提交</td><td>服务故障，待重试</td></tr>
+<tr><td>19:06</td><td>已提交</td><td>对方确认接收</td></tr>
+</tbody></table><figcaption>表 3　一张票只生成一个业务通知编号。服务接收邮件请求以后，最终是否进了收件箱还需另行核验。</figcaption></figure>
+<p>把这些取舍放在一起，就是 <strong>BASE</strong> 所描述的一类设计思路。</p>
+<ul>
+<li><strong>基本可用</strong>（Basically Available）。通知服务故障，保留预订和订单查询，页面如实显示稍后通知。要清楚说明保住了哪部分服务，降级了哪部分。</li>
+<li><strong>软状态</strong>（Soft State）。顾客没有再点按钮，后台仍能把状态从“待重试”推进到“对方确认”。传播中的中间状态可以存在，必须解释它的含义和退出条件。</li>
+<li><strong>最终一致</strong>（Eventual Consistency）。若不再有新修改，通信恢复，传播、修复和冲突处理持续有效，各副本最终收敛到相同状态。这里没有许诺固定五秒或五分钟。</li>
+</ul>
+<p>若先提交订单，再单独把通知写进队列，两步之间崩溃，可能留下永远没有通知任务的订单。把待发送记录也放在本地事务里，重启后才能据此接着做。反过来，若邮件已被接收，写回成功标记前崩溃，下一轮会重复发。接收端如支持相同业务编号去重，就能用 N91 识别重试。没有这种能力时应记录不确定结果并提供核对手段。</p>
+<blockquote>同一套业务可以在占座事务内遵守 ACID，在跨系统传播时采用 BASE。先把边界画出来，再判断哪一个结果允许暂时落后。</blockquote>
+<details class="check"><summary>后台每分钟运行一次，就能保证每封通知一分钟内到达吗？</summary><p>一分钟只规定检查任务的频率。若服务故障、队列积压或网络断开，任务仍会等待。要承诺时限，就要测量从订单提交到接收确认的总时长，监控最老待处理记录，并为长期失败准备处理流程。</p></details>
+</section>
+<section id="session">
+<h2><span>06</span>刷新一次，怎么又退回去了</h2>
+<p class="flag">课件第 36～38 页　重点辨析最终一致性与会话中的读写保证</p>
+<p>现在只研究演出介绍，避免把出票规则混进来。场次 F1 最初的入口是南门，版本为 1。编辑把它改到北门，版本为 2。东厅先收到，西厅稍后才收到。编辑本人和普通观众可能先后看见哪些版本？</p>
+<figure class="plate" id="ns-session">
+<div class="interactive">
+<div data-ns-map=""></div>
+<div class="actions"><button data-ns-action="write" type="button">我在东厅发布</button><button data-ns-action="east" type="button">读东厅</button><button data-ns-action="west" type="button">读西厅</button><button data-ns-action="sync" type="button">同步到西厅</button><button data-ns-action="new" type="button">换新会话</button><button class="quiet" data-ns-action="reset" type="button">重来</button></div>
+<p data-ns-trace=""></p>
+<p class="response" data-ns-msg="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>甲会话    发布 v2 → 读西厅 v1
+乙会话    读东厅 v2 → 读西厅 v1
+同步后    东、西两厅均为 v2</code></pre></div>
+<figcaption>图 2　每次读取都直接访问选中的副本。先发布后读西厅，再换新会话，先读东厅后读西厅。比较两次“读到南门”分别违反了什么要求。</figcaption>
+</figure>
+<h3>把观察者的身份写在每一条箭头旁</h3>
+<p><strong>读己之所写。</strong>编辑已经得到发布成功的答复，下一次自己查，却看见南门。这违反了读己之所写。即使他在发布后一次都没有读过北门，仍能作此判断，因为证据来自他自己的写入。</p>
+<p><strong>单调读。</strong>一位从没编辑过的观众先在东厅看到北门，再在西厅看到南门。版本号 2 → 1 倒退了。即使他从未执行过写入，也能判定单调读被破坏。若后来又正式改回南门，版本为 3，那么 2 → 3 没有倒退。比较时要看版本关系，不能只看字面。</p>
+<p><strong>会话一致性。</strong>系统把一段连续访问当成一个会话，为这个范围保留约定的保证。按课程示例，会话内能读到自己写过的内容。换设备重新登录后，若没带上进度信息，就不能自动把原会话的保证延长到新会话。不同产品可能把多项保证打包在一起。</p>
+<p><strong>单调写。</strong>编辑先把入口改到北门，再改到东门。系统应尊重这个编辑先后发出的修改顺序。若所有副本最终都把更早的北门错误地作为最后一笔，说明仅仅收敛还不够。</p>
+<p><strong>因果一致性。</strong>观众读到改门通知后，才给通知写下回复“北门旁有雨棚”。若系统追踪了这一依赖，其他人看到回复时也应能看到它所依赖的修改。两条互不知晓、彼此独立的消息则不一定需要统一先后顺序。</p>
+<h3>如何让读数不倒退</h3>
+<p>在这个只有一个编辑、版本严格递增的例子里，可以让客户端记住自己已经写过或读过的最高版本。下一次想从西厅读，先带上“至少需要版本 2”。西厅只有版本 1，就等待、改问东厅，或明确告知暂时不能满足要求。推迟或改道会有成本，也让你重新看见 CAP 中的取舍。</p>
+<details class="check"><summary>一位新观众从头到尾只读过 1、1、2。他经历了版本落后，能证明违反单调读吗？</summary><p>不能。这串版本始终不下降。若第二次读取发生在编辑成功写入 2 之后，且没有后续改动，这次读取可以作为不满足线性一致性的证据。两种保证关注的操作范围不同。</p></details>
+</section>
+<section id="quorum">
+<h2><span>07</span>用五台机器推出读写交集</h2>
+<p class="flag">课件第 39～40 页　重点推导副本数与读写门槛</p>
+<p>设同一条演出介绍有五个固定副本 A、B、C、D、E。先把假设写到纸的右上角。没有并发写，成功确认的副本都保留该版，其他副本暂留旧版，读会比较所有参与者的版本并取最新值。先只问一件事，<strong>一次写成功后再读，至少会碰见一台收到新值的机器吗？</strong></p>
+<p>用 N 表示总副本数，用 W 表示返回写成功至少要等多少个不同副本确认，用 R 表示一次读至少要等多少个不同副本答复。假设 W = 3，最先确认的是 A、B、C。没有确认的只剩 D、E 两台。R = 2 时，读偏偏可以碰到 D、E。R = 3 时，就算先挑这两台，第三台也必须从 A、B、C 中选。</p>
+<figure class="plate" id="ns-quorum">
+<div class="interactive">
+<div class="actions"><label>副本 N <select data-ns-count="n"><option>3</option><option>4</option><option selected="">5</option><option>6</option></select></label><label>写 W <select data-ns-count="w"></select></label><label>读 R <select data-ns-count="r"></select></label></div>
+<div data-ns-sets=""></div>
+<p>点字母模拟写成功后某台机器离线，再点恢复。</p>
+<div class="actions" data-ns-machines=""></div>
+<div class="actions"><button data-ns-next="" type="button">换一组读者</button><button data-ns-worst="" type="button">尽量避开新值</button><button class="quiet" data-ns-restart="" type="button">复原</button></div>
+<p class="response" data-ns-cross="" role="status"></p><p data-ns-summary=""></p>
+</div>
+<div class="printcase"><pre><code>N = 5   W = 3   写入 A B C
+R = 2   可读 D E      交集最少 0
+R = 3   可读 C D E    交集最少 1
+R = 4   可读 B C D E  交集最少 2</code></pre></div>
+<figcaption>图 3　写从 A 开始取前 W 台。尝试把 R 从 2 提到 3，找出最不利的读法。离线只改变写成功后的可达性，复原可回到初始条件。</figcaption>
+</figure>
+<p>一般地，最坏情况下有 N − W 台还停在旧版。要使读集合无法完全藏在里面，就要让读请求取得的答复数超过 N − W。</p>
+<div class="equation"><b>R &gt; N − W　即　R + W &gt; N</b><span>全体在线时，读写交集最少有 max(0, R + W − N) 台</span></div>
+<p>等号为什么不行？R + W = N 时恰好能把所有机器分成两组，一组写、一组读，互不接触。小于或等于 N 只能推出<strong>可能不相交</strong>。比如读 A、D 就能见到 A 上的新值，同样的门槛并不要求每次都读旧。</p>
+<h3>等得越多，哪些请求会变难</h3>
+<p>在图 3 设 N = 5、W = 4、R = 2。让 A、B 离线，剩下三台仍凑得出两份读答复，但下一次写要四份，已经无法完成。若设 W = 5、R = 1，健康时任一副本都含已确认的新值，一台机器失联就足以让新的写等不到全部确认。读写门槛可以不相等。</p>
+<p>两个写集合必相交则要单独判断 <code>2W &gt; N</code>。即使它们有公共成员，这个成员也得有正确的并发控制，才能阻止同一位置被重复占用。多个写者、版本时钟偏差、动态换副本和故障中的未完成写，都超出纸上这个简单模型。课件用交集条件解释强一致性的直觉，严格证明一个系统线性一致还需要它的读写协议。</p>
+<details class="check"><summary>有 6 份副本，写等 3 份，最小的保证相交的读门槛是多少？还能容忍几台离线后同时满足读写数量要求？</summary><p>R 必须大于 6 − 3，即至少 4。两种操作都要能凑够数量，就要留下至少 max(3, 4) = 4 台，最多离线两台。若只考虑写门槛，剩三台也够。写集合之间仍可能不相交。</p></details>
+</section>
+<section id="document">
+<h2><span>08</span>动手验证两个人同时选座</h2>
+<p>现在只保留一个权威写入入口。用一份 MongoDB 文档表示一场演出的一个座位。把场次也写进 <code>_id</code>，同样的座位明天还可以售卖。文档放进集合，集合属于数据库。MongoDB 内部用 BSON 这种二进制文档格式，可以保存数字、布尔值、日期、数组和嵌套对象。</p>
+<h3>准备一份可以核对的记录</h3>
+<p>在有权限的独立实验环境中连接已经启动的 MongoDB 服务，打开 <code>mongosh</code>。服务程序通常叫 <code>mongod</code>，命令行客户端叫 <code>mongosh</code>。下面只操作新建的演示记录。若已有同名数据，请换一个实验库名。</p>
+<pre><code>use show_lab
+db.seats.insertOne({
+  _id: "F1#07#12",
+  state: "free",
+  rev: 1,
+  detail: {row: 7, seat: 12}
+})
+db.seats.findOne({_id: "F1#07#12"})</code></pre>
+<p><code>use</code> 选择上下文，第一次实际写入可以创建数据库和集合。初始文档没有持有人，<code>rev</code> 是应用自己维护的版本号。两个窗口同时打开，双方都看到 free 和 1。接下来请窗口甲执行一次。</p>
+<pre><code>db.seats.updateOne(
+  {_id: "F1#07#12", state: "free", rev: 1},
+  {$set: {state: "held", holder: "O91"},
+   $inc: {rev: 1}}
+)</code></pre>
+<p>第一对大括号是匹配条件。第二个对象中，<code>$set</code> 赋新值，<code>$inc</code> 把版本号加一。预期 <code>matchedCount</code> 和 <code>modifiedCount</code> 都是 1。窗口乙仍拿着旧屏幕上的版本 1，仅把 O91 改成 O92，执行同样的命令。预期两个计数都为 0。再运行一次 <code>findOne</code>，看到持有人 O91、版本 2。</p>
+<figure class="plate" id="ns-race">
+<div class="interactive">
+<div class="actions"><label><input checked="" data-ns-condition="" type="checkbox"/> 提交时检查状态与版本</label></div>
+<div data-ns-seat=""></div>
+<div class="actions"><button data-ns-order="O91" type="button">甲提交 O91</button><button data-ns-order="O92" type="button">乙提交 O92</button><button data-ns-query="" type="button">核对当前持有人</button><button class="quiet" data-ns-refresh="" type="button">重开一场</button></div>
+<p class="response" data-ns-result="" role="status"></p>
+</div>
+<div class="printcase"><p>带条件时，甲先提交匹配 1 行，乙再提交匹配 0 行。只按编号更新时，两次都可能匹配，后一次覆盖前一次。</p></div>
+<figcaption>图 4　两边起初都读到 free 和版本 1。试着让乙先提交，再切换为只按编号更新。改变检查条件会重置实验。本图模拟同一权威文档的原子更新。</figcaption>
+</figure>
+<p>取消检查后，两个操作只用编号去找记录。第二次依然能找到它，先前的持有人会被覆盖。即使每条语句都完整执行，这段程序也犯了表 2 的错误。若先取消订单再释放座位，状态会从空到已订又回到空，版本号仍能帮助识别旧页面。</p>
+<p>甲请求超时后重发，匹配零条也有可能是甲第一次已经成功。此时查询当前持有人，结合持久保存的业务请求记录判断结果。单靠这次的计数无法判断谁获胜。对于跨座位、多张票必须一起成功的业务，需要重新设计事务边界。</p>
+<h3>把命令迁移到程序</h3>
+<p>使用现代 MongoDB Java 同步驱动时，应用可通过 <code>MongoClients.create</code> 建立客户端，再通过数据库拿到 <code>MongoCollection&lt;Document&gt;</code>。下列片段假定集合对象名为 <code>seats</code>，已静态导入 <code>Filters</code> 和 <code>Updates</code> 的方法。它与窗口甲的命令是两种写法，试验时任选一种。</p>
+<pre><code>UpdateResult r = seats.updateOne(
+    and(eq("_id", "F1#07#12"),
+        eq("state", "free"), eq("rev", 1)),
+    combine(set("state", "held"),
+            set("holder", "O91"), inc("rev", 1))
+);
+System.out.println(r.getMatchedCount());</code></pre>
+<p>这里假设使用有确认的写入，<code>UpdateResult</code> 在 <code>com.mongodb.client.result</code> 包里。程序最后还要关闭应用持有的客户端。关于并发时重新核对匹配条件，可查<a href="https://www.mongodb.com/docs/manual/core/write-operations-atomicity/">单文档更新的原子性说明</a>。</p>
+<aside class="margin"><b>从 NoSQL 到 NewSQL</b>有的业务需要熟悉的关系表、SQL 查询和事务，同时想通过增加机器扩大容量。这类兼顾关系接口、事务和横向扩展的系统常被称为 NewSQL 或分布式 SQL 数据库。跨分片事务仍然需要通信，判断是否适合，先统计多少次购买会同时触及多个分片。</aside>
+<details class="check"><summary>程序把 rev 写成字符串 "1"，查询条件却是数字 1，匹配数为零一定说明别人抢先了吗？</summary><p>不一定。字段类型不一致也会让条件失败。先按唯一编号查询原始文档，依次检查字段是否存在、值的类型、当前状态和持有人，再决定是否重试。</p></details>
+</section>
+<section id="practice"><h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-05-1"><h3>1. 一条评论应该怎样保存</h3>
+<p>一个读书小组希望用邀请码查活动编号，打开某本书时一次读到作者、版本和目录，按成员编号与时间扫描过去一周的留言，还要找“和我读过同一本书的人又读过哪些书”。分别给出自然的数据模型和一个具体的键或关系。如果一本书有千万条留言，是否建议把它们嵌进同一份书的资料？</p>
+<details><summary>查看推导与自查</summary><p>邀请码是完整已知的键，可以做键值映射。作者、版本和有界的目录经常一起取回，可用以书号为标识的文档。按成员扫描适合列族表，可用成员号、定长时间、留言编号组成行键，同秒留言由最后一段区分。</p><p>最后一个问题适合画出“我 → 书 → 其他成员 → 书”，遍历后还要去重，并按需要排除自己已经读过的书。千万条留言会使书的单个文档不断增大，并发修改也集中。把留言单独存，必要时再为按书查询设计索引。这是访问方式的推导，小系统可以用一个具备合适索引的数据库承担多种查询。</p></details></article>
+<article class="problem" id="task-05-2"><h3>2. 两次请求都返回了，是否兼得 C 和 A</h3>
+<p>两地互相失联，北边成功把演出时间从 8 点改为 9 点，南边随后收到查询。期间没有再次修改。方案一，南边立刻回答 8 点。方案二，立刻返回“暂不可查”。方案三，等待通信恢复后核实再答。请说明每种行为在这条历史中说明了什么。若南边猜 9 点，如何构造一个反例？</p>
+<details><summary>查看推导与自查</summary><p>第一种给出正常读结果，却违反已经完成的写对后续读取可见这一要求。第二种避免交付旧值，但错误提示没有完成这次合法读取。第三种在通信恢复时可以给出正确答案。若允许分区一直持续，可能永远等不来，因此不能承诺所有合法请求最终完成。</p><p>反例只改北边的经历。北边无人改时间，南边仍没收到消息，它看到的一切完全相同。这时猜 9 点就错。注意写已经结束、读才开始这个前提。若二者时间重叠，读出旧值可能有合法的先后解释。</p></details></article>
+<article class="problem" id="task-05-3"><h3>3. 只差一台，结论为什么变了</h3>
+<p>N = 5，成功写入 B、C、E。甲读两台，乙读三台。分别给出最少能碰到几个新副本，并列一个达到下界的读集合。若 B 和 E 同时离线，写门槛仍为 3，乙还能读吗？下一次写能完成吗？再离线 A 呢？</p>
+<details><summary>查看推导与自查</summary><p>只剩 A、D 两份旧值。甲刚好可以全选它们，交集为 0。乙选 A、D、C，碰见 C，交集为 1。换用公式，3 + 2 − 5 = 0，3 + 3 − 5 = 1。</p><p>B 和 E 离线后可达 A、C、D，恰好凑够读三台和写三台的数量要求。乙能从 C 得到已经写过的新版本。再离线 A，只剩 C、D，即使知道 C 有新值，也凑不齐规定的三份答复。不能因为离线就把题中的 N 自动改成两份。</p></details></article>
+<article class="problem" id="task-05-4"><h3>4. 四段浏览记录，各自能说明什么</h3>
+<p>版本从 1 递增到 3。甲写入 2 后首次读取就得到 1。乙从未写入，先读 3 后读 2。丙的回复依赖一条刚发布的通知，丁看见回复却没看见那条通知。戊按顺序提交两次修改，某副本却颠倒了这两次修改的应用顺序。逐一指出最直接违背的保证。它们是否都足以推翻最终一致性？</p>
+<details><summary>查看推导与自查</summary><p>甲有自己的写作证，违反读己之所写。乙的两个读值倒退，违反单调读。丁看见结果却没有看到系统已记录的前因，违反因果一致性。戊的同一写者顺序被打乱，违反单调写。</p><p>这些都是传播过程中的有限观察。如果后续没有新的写入，副本仍可能经同步和修复收敛。不能仅凭这里的短暂差异否定最终一致性。反过来，承诺最终收敛也没有自动给出上述全部保证。</p></details></article>
+<article class="problem" id="task-05-5"><h3>5. 订单有一份，通知为什么来了两次</h3>
+<p>订单和待通知记录在同一个事务中提交。后台读到任务，发送成功，接着在写回“已完成”之前掉电。重启后会发生什么？若改成先标完成再发送，问题消失了吗？给出一套能用日志核实的处理办法。</p>
+<details><summary>查看推导与自查</summary><p>第一种顺序留下待处理任务，重启后可能再次发送。第二种顺序可能刚标记完成就掉电，重启后再也不会发送。调整两步顺序只改变了故障窗口的位置。</p><p>给同一个通知固定编号，记录尝试次数、请求时间、对方回执和本地状态。接收方如支持按编号去重，可让相同编号重复到达只生效一次。若接收方不能去重，保留“结果待核实”，通过回执或人工流程对账。不能从订单事务成功推断外部副作用只执行了一次。</p></details></article>
+<article class="problem" id="task-05-6"><h3>6. 空座又变回空座</h3>
+<p>甲打开页面时座位为空，版本 7。乙随后订票，版本变 8，接着取消，版本变 9。甲的老页面此时提交。若只检查编号和空闲状态会怎样？若规则要求顾客看到最新条件后才能确认，该检查哪些字段？请求成功后客户端断线，再次提交匹配零条怎么办？</p>
+<details><summary>查看推导与自查</summary><p>只看状态，版本 9 仍为空，老请求可以成功。若期间票价或规则变化，这次确认可能没有获得对新条件的认可。将座位唯一编号、空闲状态、页面拿到的版本 7 一并作为原子更新条件，并保证所有相关变更都会推进版本。若票价在另一份记录，还要单独保证价格版本有效。</p><p>匹配零条可能来自版本过旧，也可能来自第一次成功后重试。用固定的请求编号查已提交结果。若已是自己的有效订单，返回原结果。若是别人的订单或新的条件，展示最新信息后重新确认。</p></details></article>
+
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 5 章，印刷页 102–118。课件第 25、32 页提示复习 CAP、BASE 和最终一致性。</p>本章使用的读写模型与可用性定义见<a href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf#page=2">CAP 定理的形式化说明</a>。进一步区分会话中的读写保证，可参阅<a href="https://www.mongodb.com/docs/manual/core/read-isolation-consistency-recency/">MongoDB 读隔离与一致性文档</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频补充重复请求与缓存场景。CAP、BASE 和副本交集依据课件与产品文档。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1tf421f77a/?p=1&amp;t=7">P1　00:07</a></td><td>同一请求反复到达与幂等</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1Xu4m1T7Cu/?p=1&amp;t=143">P1　02:23</a></td><td>旁例 · 缓存与流量高峰</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html">Cassandra 读写门槛</a> · <a href="https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/">Redis Cluster 的一致性边界</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="04.html"><small>上一章</small>分布式数据库 HBase</a><a href="06.html"><small>下一章</small>云数据库与 UMP →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html" aria-current="page"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="05.js?v=2"></script>
+</body></html>

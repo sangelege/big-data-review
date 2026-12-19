@@ -1,0 +1,13 @@
+
+#yha .controls,#yplace .controls{display:flex;gap:.45em;flex-wrap:wrap;margin:.65em 0}
+#yha [aria-pressed=true],#yplace [aria-pressed=true]{color:#fff;background:#08685c}
+#yflow .ypath{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.4em;text-align:center}
+#yflow .ypath div{padding:.35em 0;border-bottom:1px solid #d9e1dd}
+#yflow .ypath b,#yflow .ypath small{display:block}
+#yflow .ymail{font-weight:600;color:#08685c;text-align:center}
+#yplace .yhost{padding:.65em 0;border-block-start:1px solid #d9e1dd}
+#yplace .yhost span{display:block;background:#e7efeb;height:.62em;margin:.25em 0 .55em}
+#yplace .yhost i{display:block;background:#08685c;height:100%}
+#yplace .yhost span:last-child i{background:#356890}
+
+@page{@bottom-center{content:"08　 /　 " counter(page)} @top-right{content:"第 8 章　YARN 与架构演进"}}

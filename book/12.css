@@ -1,0 +1,14 @@
+
+#win12 .wwrow,#rain12 .wwrow{display:grid;grid-template-columns:5em 1fr;align-items:center;font-size:.9em;margin:.25em auto;gap:5px}
+#win12 .wwrow b,#rain12 .wwrow b{font-weight:500}
+#win12 .wwrow div,#rain12 .wwrow div{height:18px;background:#eef1ee;position:relative}
+#win12 .wwrow span,#rain12 .wwrow span{position:absolute;height:100%}
+#win12 .wwrow i{height:140%;width:2px;background:#8b351a;position:absolute;top:-20%}
+#win12 .hit b{font-weight:700;color:#075e52}
+#rain12 .actions,#progress12,#bands12{margin-top:.7em}
+#barrier12 .flow12{padding:.4em 0 .65em;font-size:.95em;display:flex;gap:.45em;align-items:center}
+#barrier12 .flow12 i{border:1px solid #92aba6;min-width:2em;text-align:center;font-style:normal}
+#barrier12 .flow12 .seen{background:#dcefe9;border-color:#07695e}
+#barrier12 .flow12 .hold{color:#984322;border:1px dashed #984322}
+
+@page{@bottom-center{content:"12　 /　 " counter(page)} @top-right{content:"第 12 章　Flink 有状态流处理"}}

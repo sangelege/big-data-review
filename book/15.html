@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="商店准备给读者推荐下个月可能购买的品牌。你交了三条预测，三条都中。另一位同事交了八条，命中四条。主管说“他多猜对一条，应该用他的”。请你保留四月三十日的现场，用同一份五月账单检验这个判断。">
+<title>电商数据分析实战 · 四月三十日，交出五月的购买名单 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="15.css?v=2">
+</head>
+<body data-chapter="15" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 15 章　电商数据分析实战</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 15 章　电商数据分析实战</a>
+<a href="#contract"><i>01</i><span>先写清交什么，再打开数据</span></a>
+<a href="#prepare"><i>02</i><span>从十三行记录还原十一个动作</span></a>
+<a href="#rules"><i>03</i><span>先做三种能手算的预测</span></a>
+<a href="#score"><i>04</i><span>把预测封好，再看五月账单</span></a>
+<a href="#compare"><i>05</i><span>多猜对一条，值不值得</span></a>
+<a href="#build"><i>06</i><span>把三条预测做成可复算的小项目</span></a>
+<a href="#neighbors"><i>07</i><span>怎样找到历史里从没碰过的品牌</span></a>
+<a href="#project"><i>08</i><span>把本机实验迁到分布式环境</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 15 章　/　电商数据分析实战</p><h1>四月三十日，交出五月的购买名单</h1><p class="lead">商店准备给读者推荐下个月可能购买的品牌。你交了三条预测，三条都中。另一位同事交了八条，命中四条。主管说“他多猜对一条，应该用他的”。请你保留四月三十日的现场，用同一份五月账单检验这个判断。</p></div>
+<section id="contract"><h2><span>01</span>先写清交什么，再打开数据</h2>
+<p>今年一月一日至四月三十日，每位顾客都可能留下许多行为。五月开始之前，我们要交一张名单，预测哪些顾客会在哪些品牌下至少购买一次。五月结束后，才用五月的购买记录核验。训练资料有四个月，核验区间有一个月。这是本章沿用的课程开发任务。</p>
+<p>先在纸上写 <code>(01, 11)</code>。左边 01 是用户编号，右边 11 是品牌编号。把这两个值绑在一起叫一个<strong>用户与品牌对</strong>。用户 01 五月买了两次品牌 11，又买了一次品牌 22，真实清单只有 (01, 11) 和 (01, 22) 两项。同样的品牌 11 被用户 03 买下，会多出另一项 (03, 11)。</p>
+<h3>把时间切口也写进规则</h3>
+<p>历史使用 <code>[2025-01-01, 2025-05-01)</code>，真实结果使用 <code>[2025-05-01, 2025-06-01)</code>。两段都含左端，不含右端。按同一个营业日历划分。五月一日零点的购买必须留在右边。预测时即使已经知道五月有哪几位顾客出现，也不能拿这张名单来删掉预测用户。</p>
+<p>原始字段包括用户、日期、行为代码和品牌。为辨认重传，我们给本章合成数据另加一列 <code>eid</code>，每个真实动作一个编号，重传时保留原编号。代码 0 表示点击，1 表示购买，2 表示加入购物车，3 表示收藏。把 2、3 写反，会让后面的权重整体用错。</p>
+<table class="simple"><thead><tr><th>要交的东西</th><th>每条记录代表什么</th><th>何时可用</th></tr></thead><tbody><tr><td>历史明细</td><td>一次有效行为</td><td>预测前</td></tr><tr><td>预测文件</td><td>一位用户和一组品牌</td><td>截止日冻结</td></tr><tr><td>真实集合</td><td>一个实际购买过的用户与品牌对</td><td>五月结束后</td></tr><tr><td>评估报告</td><td>命中、误报、漏报和得分</td><td>预测冻结后核验</td></tr></tbody></table>
+<p>整章采用虚构的小样本。你可以先在纸上做，再到页面下方调参数，最后用 Python 3 从文件重算。无需开通外部账号。完整做一遍的标志是，能从报告中任意挑出一个错例，一直追到它对应的历史行和判断条件。</p>
+<details class="check"><summary>用户 05 五月第一次出现并且买了品牌 11，要不要计入漏报？</summary><p>本文评估的真实集合包含五月全部有效购买，没有“只评老顾客”的限制。若预测中没有 (05, 11)，就记一次漏报。可以另报新用户分组成绩，但不能事后因为模型猜不到就从总报告删掉这些真实项。</p></details>
+</section>
+<section id="prepare"><h2><span>02</span>从十三行记录还原十一个动作</h2>
+<p>下面是训练文件。第一行给出列名，不计入记录数。先从上到下读，圈出重复投递，再检查代码范围。编号 01 当作文本保留，避免电子表格自动把它转成 1。原始文件只读，清洗后的结果另存。</p>
+<pre><code id="history15">eid,user,day,action,brand
+e01,01,2025-01-12,1,11
+e02,02,2025-02-10,1,22
+e03,03,2025-03-08,1,11
+e04,04,2025-03-21,1,44
+e05,01,2025-04-24,0,11
+e06,01,2025-04-30,2,22
+e07,02,2025-04-25,3,33
+e08,02,2025-04-28,0,33
+e09,02,2025-04-30,0,33
+e10,03,2025-04-26,0,44
+e11,04,2025-04-27,3,11
+e11,04,2025-04-27,3,11
+e12,01,2025-04-27,9,22</code></pre>
+<div class="interactive actions"><button data-file15="history15">下载 history.csv</button></div>
+<p>第十二条与第十一条的 <code>eid</code> 和内容完全相同，只保留一次。最后的 e12 使用了没有定义的行为代码 9，放入异常清单，保留原行和原因。若两个 e11 的品牌不同，就出现了身份冲突，应该停止并查清，不能仅凭出现顺序决定哪一条为真。</p>
+<div class="equation"><b>原始 13 = 有效 11 + 重传 1 + 异常 1</b><span>有效 11 = 点击 4 + 购买 4 + 加购 1 + 收藏 2</span></div>
+<p>e08 和 e09 都是用户 02 点击品牌 33，编号和日期不同。若清洗时按用户与品牌对去重，就会删掉一次真实的点击。<strong>去重的单位随着工作阶段而变。</strong>整理原始日志时认动作编号。评估“五月有没有买过”时才把同一用户同一品牌的多笔购买折成一项。</p>
+<h3>把相关行送到同一处</h3>
+<p>假如历史文件被分成两份，第一份读到 e07，第二份读到 e08、e09。各自只能看见一部分。把每条记录改写成“键、值”，键取 <code>(user, brand)</code>，值保留日期和行为。按键重新分组，三个动作才会在同一组相遇。这一步正对应 MapReduce 或 Spark 中按键交换数据的过程。</p>
+<figure class="plate" id="trace15"><figcaption>图 1　追两条不同的证据链。第一条需要合并三次行为，另一条如果把重传当两次，会越过推荐门槛。</figcaption></figure>
+<p>你可能还记得第 11 章的通行编号和消费位置。两行来自不同的文件位置，并不能证明是两次独立行为。反过来，若课程提供的真实文件只有四列、没有事件编号，完全相同的两行也可能是同一天两次真实点击。应先问清采集规则，分别保存去重和未去重时的结果做敏感性检查。</p>
+<details class="check"><summary>两个不同月份的源文件各自都从编号 1 开始，会发生什么？</summary><p>把编号单独当全局主键，会将不同月份的合法事件误删。若来源明确保证“月份内唯一”，用来源、月份和编号共同标识。切勿直接用接收文件名作键，重投到另一文件时它会改变。应优先使用产生事件时就稳定确定的字段。</p></details>
+</section>
+<section id="rules"><h2><span>03</span>先做三种能手算的预测</h2>
+<h3>方案 A　过去买过</h3>
+<p>挑出一至四月行为为 1 的记录，取用户与品牌对并去重。得到 <code>01/11、02/22、03/11、04/44</code>。斜线只为方便在纸上记一对编号。这个规则假设历史购买对复购有用。可重复消耗的商品可能符合，刚买完很久不用再买的耐用品就未必适用。</p>
+<h3>方案 B　最近七天有动作</h3>
+<p>五月一日往前数七个自然日，包含四月二十四、二十五、二十六、二十七、二十八、二十九、三十。截止日四月三十算第一天。任意有效行为都可以入选。e05 正在左边界，要保留它。e07、e08、e09 三次行为共同贡献一项 02/33。</p>
+<p>最后得到 <code>01/11、01/22、02/33、03/44、04/11</code>。这里没有区分只点一下和加入购物车的差别。优点是愿意试探新兴趣，代价是顺手点过的品牌也会出现在名单里。</p>
+<h3>方案 C　让行为和新近程度一起计分</h3>
+<p>采用课件示例中的一组行为权重。点击 0.3，购买 5，加购 3，收藏 2。为了便于复算，本章另约定最近七天的行为乘 2，更早的乘 1。按用户与品牌对求和，得分<strong>严格大于 5</strong>时才推荐。时间倍数与阈值是这次试验的选择，换商品和人群要重新检验。</p>
+<table class="simple"><thead><tr><th>用户 / 品牌</th><th>得分从哪来</th><th>入选</th></tr></thead><tbody>
+<tr><td>01 / 11</td><td>5 + 0.3 × 2 = 5.6</td><td>是</td></tr>
+<tr><td>01 / 22</td><td>3 × 2 = 6</td><td>是</td></tr>
+<tr><td>02 / 22</td><td>5</td><td>否</td></tr>
+<tr><td>02 / 33</td><td>(2 + 0.3 + 0.3) × 2 = 5.2</td><td>是</td></tr>
+<tr><td>03 / 11</td><td>5</td><td>否</td></tr>
+<tr><td>03 / 44</td><td>0.3 × 2 = 0.6</td><td>否</td></tr>
+<tr><td>04 / 11</td><td>2 × 2 = 4</td><td>否</td></tr>
+<tr><td>04 / 44</td><td>5</td><td>否</td></tr>
+</tbody></table>
+<p>计算机里可以把所有基础分乘十，依次用整数 3、50、30、20 表示，阈值同样改成 50。此时 e07、e08、e09 共得 40 + 6 + 6 = 52，和 50 比大小就行。打印时再除以十。这样能避免小数在反复相加后悄悄偏离边界。</p>
+<h3>另两种规则需要补什么证据</h3>
+<p>一种做法是选前三个月买过、第四个月又点开的项目。前三个月购买集合与四月点击集合取交集，本例只有 01/11。若要求第四个月“只有点击”，还要排除这一月出现过其他类型行为的同一对。本例结果不变，两种条件在别的数据上可能不同。</p>
+<p>另一种做法是看连续操作。对用户 02，按时间排列的品牌是 22、33、33、33。设连续三次为门槛，末尾的 33 符合。若改成 33、22、33、33，33 的总次数仍是三次，最长连续只有两次。要判断连续，应该先按用户排好全部行为再看相邻品牌。若先按品牌拆开，夹在中间的 22 就会消失。日粒度数据若同一天先后顺序不明，要补时间或改用“连续几个自然日”等可验证的定义。</p>
+<details class="check"><summary>把 C 的判断从大于 5 改成大于等于 5，会立刻多出哪几对？</summary><p>分数恰好 5 的 02/22、03/11、04/44 都会入选，预测从三对变成六对。0.6 和 4 仍过不了门槛。调条件时先把差异清单列出来，能比只看总分更快查出边界误解。</p></details>
+</section>
+<section id="score"><h2><span>04</span>把预测封好，再看五月账单</h2>
+<p>现在把 C 的三项结果编码成提交文件。每行只写一位用户，用户与品牌列表之间是真正的制表符，多个品牌之间用英文逗号。用户和品牌按编号排序。预测为空的用户不写行。这里保留两位字符串编号，换成真实数据时要遵守对方的编号约定。</p>
+<pre><code>01	11,22
+02	33</code></pre>
+<p>将这两行写在纸上，不再修改。再展开五月的账单。这样做是为了亲自经历离线评估中最容易省掉的一步。做预测时不能看到未来，只能在预测完成后把它交给评估程序。</p>
+<details class="check"><summary>打开五月明细，自己先圈出真实购买</summary>
+<pre><code id="future15">eid,user,day,action,brand
+m01,01,2025-05-01,1,11
+m02,01,2025-05-04,1,11
+m03,01,2025-05-05,1,22
+m04,02,2025-05-11,1,33
+m05,03,2025-05-16,1,11
+m06,04,2025-05-29,1,22
+m07,04,2025-05-31,0,44</code></pre>
+<div class="interactive actions"><button data-file15="future15">下载 future.csv</button></div>
+<p>七条明细中，m07 是点击。剩余六次购买里，m01、m02 对应同一用户同一品牌。于是只有五个真实购买对。五月第一天的 m01 属于评估期。</p></details>
+<h3>先在表上标出两个方向的错误</h3>
+<table class="simple"><thead><tr><th>用户</th><th>方案 C</th><th>实际购买品牌</th><th>交集数</th></tr></thead><tbody><tr><td>01</td><td>11、22</td><td>11、22</td><td>2</td></tr><tr><td>02</td><td>33</td><td>33</td><td>1</td></tr><tr><td>03</td><td>空</td><td>11</td><td>0</td></tr><tr><td>04</td><td>空</td><td>22</td><td>0</td></tr></tbody></table>
+<p>预测与实际都有的是命中，记作 TP。只在预测里的是误报，记作 FP。只在实际里的是漏报，记作 FN。方案 C 命中三对，误报零对，漏报两对。把预测总数写成 P，真实总数写成 T，命中数写成 H。这里 P、T、H 都在数用户与品牌对。</p>
+<div class="equation"><b>精确率 = H ÷ P　　召回率 = H ÷ T</b><span>方案 C　精确率 3/3 = 100%，召回率 3/5 = 60%。</span></div>
+<p>课件第 9 页标作“准确率”的公式，用命中品牌总数除以预测品牌总数，对应这里的精确率 Precision。一般分类教材中的 Accuracy 会把正确判为负类的项目也算入正确数。本章既没有枚举全体未购买组合，也没有用它们做分母。考试时看清公式中的计数对象。</p>
+<p>逐个用户算交集再相加，很重要。否则用户 02 推荐了 22，用户 04 买了 22，去掉用户编号后就会平白多算一个命中。课件中对 N 位预测用户、M 位购买用户分别求和，N 和 M 不一定相同。分母分别是各人品牌数的总和。这里也没有先给每位用户算一个比率再做等权平均。</p>
+<h3>从两个分数推回一个公式</h3>
+<p>F1 是精确率与召回率的调和平均。把精确率记为 p，召回率记为 r。先算 2pr，再除以 p + r。代入 H/P 与 H/T，将分子分母同乘 PT，得到 2H² ÷ (HT + HP)。当 H 大于零时约去 H，剩下一个特别适合手算的式子。</p>
+<div class="equation"><b>F1 = 2H ÷ (P + T)</b><span>方案 C　2 × 3 ÷ (3 + 5) = 6/8 = 0.75。</span></div>
+<p>当 H 为零、P + T 大于零，按计数式得 0。若没有任何预测，精确率分母为零，页面显示“无定义”。若没有真实购买，召回率也会无定义。两边都空时本章不给 F1 打分。使用评估库时要先核对它处理零分母的约定。</p>
+<details class="check"><summary>只把预测文件中的用户拿来和真实表连接，C 的召回率会变成多少？</summary><p>如果内连接保留的只有 01、02，真实表只剩三对，召回率就会被误报成 3/3。消失的 03、04 恰好是两个漏报。应在完整的五月购买集合上数出五对，再求交集。</p></details>
+</section>
+<section id="compare"><h2><span>05</span>多猜对一条，值不值得</h2>
+<p>同事的八条来自 A 和 B 的并集。A 有四项，B 有五项，共同项只有 01/11，所以并集有 4 + 5 − 1 = 8 项。五月买过的五对中，04/22 在历史里从未发生，其他四对都被并集猜中。两种方法的差别终于可以逐项列出来。</p>
+<table class="simple"><thead><tr><th>规则</th><th>预测 / 命中</th><th>精确率</th><th>召回率</th><th>F1</th></tr></thead><tbody><tr><td>A</td><td>4 / 2</td><td>50%</td><td>40%</td><td>4/9</td></tr><tr><td>B</td><td>5 / 3</td><td>60%</td><td>60%</td><td>3/5</td></tr><tr><td>C</td><td>3 / 3</td><td>100%</td><td>60%</td><td>3/4</td></tr><tr><td>A 或 B</td><td>8 / 4</td><td>50%</td><td>80%</td><td>8/13</td></tr><tr><td>A 且 B</td><td>1 / 1</td><td>100%</td><td>20%</td><td>1/3</td></tr></tbody></table>
+<p>相对 C，并集增加了五条预测。其中 03/11 是补中的那一条，02/22、03/44、04/11、04/44 都是新增误报。若这个月按 F1 选，C 的 0.75 高于 8/13。若漏掉一条造成的代价比多报四条还高，而每条又有足够展示位置，并集可能更合适。先约定评价标准，再讨论哪个数字更好。</p>
+<h3>把两两交集再合并</h3>
+<p>当我们有 A、B、C 三份清单，可保留至少两种规则都同意的项。把 A 与 B 的共同项、A 与 C 的共同项、B 与 C 的共同项合并去重。这个规则恰好等价于给每一对数票，票数至少为 2。三种方案都命中的 01/11 在最终清单里仍只写一次。</p>
+<figure class="plate" id="tune15">
+<div class="interactive">
+<div class="cut-row"><label for="days15">最近 <output id="kd15">7</output> 天</label><input id="days15" max="120" min="1" type="range" value="7"/></div>
+<div class="cut-row"><label for="threshold15">阈值 <output id="wd15">5.0</output></label><input id="threshold15" max="110" min="0" type="range" value="50"/></div>
+<div class="actions"><label>方案 <select id="model15"><option value="C">C 加权</option><option value="A">A 购买</option><option value="B">B 近期</option><option value="U">A 或 B</option><option value="I">A 且 B</option><option value="V">至少两票</option></select></label><label><input id="ge15" type="checkbox"/>含等号</label><button id="defaults15">复原</button></div>
+<p>故意制造一次错误，观察哪一对改变，再撤销。所有试验只改本页的临时计算。</p>
+<div class="actions"><button data-bug15="repeat">重算一次 e11</button><button data-bug15="early">混入五月购买</button><button data-bug15="clear">清除错误</button></div></div>
+<p aria-live="polite" class="response" id="notice15"></p><div id="calc15"></div>
+<div aria-live="polite" id="bench15"></div>
+<div class="interactive actions"><button id="export15">下载当前预测</button><button id="copy15">送到下方验收</button></div>
+<figcaption>图 2　K 同时控制 B 的最近区间和 C 的加倍区间。阈值只改变 C 及引用 C 的投票。名单按对去重，实际购买始终使用原五月账单。故障试验时禁用导出。</figcaption></figure>
+<p>先复原，选 C，让 e11 被多算一次。04/11 从 4 分变成 8 分，是新增误报。命中仍为 3，F1 变成 6/9。清除故障，再把五月购买错误地当作历史购买加入 A，选择 A 或 B。它现在连从未见过的 04/22 也能猜中。这种把未来信息带进预测过程的错误叫<strong>数据泄漏</strong>。分数上升反倒暴露了问题。</p>
+<p>反复看五月答案调阈值，五月就已经成为选择参数的验证集。正式比较可用更早的连续四个月预测其后一个月来选参数，再向前滚动验证。最后封存一次没参与调参的未来月份作测试。本例只有一份五月账单，页面实验用来学会推理，不能据此保证下个月仍有相同表现。</p>
+<details class="check"><summary>模型 A、B、C 的两两交集再合并，是否总等于 C？</summary><p>默认参数下 C 包含于 B，A 与 B 的共同项 01/11 也在 C 中，故此例恰好相等。把 C 的阈值升到 10，默认七天条件下 C 为空，A、B 仍共同选出 01/11。两票规则依旧保留这一项。</p></details>
+</section>
+<section id="build"><h2><span>06</span>把三条预测做成可复算的小项目</h2>
+<p>现在把纸面推导变成能交付的文件。目标是预测阶段只打开历史，核验阶段只打开已冻结的预测和真实账单。下面的程序仅使用 Python 3.9 及以上自带的库。可以先下载历史与程序，在一个空的练习目录中运行预测命令，再把五月文件放进去。不给预测程序未来文件，是最直观的一道检查。</p>
+<div class="interactive actions"><button data-file15="history15">历史 CSV</button><button data-file15="program15">Python 程序</button><button data-file15="future15">五月 CSV</button></div>
+<pre><code>python brands.py predict
+python brands.py score</code></pre>
+<p>第一条读 <code>history.csv</code>，写 <code>prediction.txt</code>，按默认的方案 C 计算。程序用独占新建模式来保护先前结果。若需要第二次试验，另建目录或把原预测文件改名保留。第二条读 <code>prediction.txt</code> 和 <code>future.csv</code>，不重新运行预测。</p>
+<h3>读代码时先找三处决定结果的行</h3>
+<p><code>seen</code> 保存各事件编号已经出现的内容，识别重传。<code>points</code> 对应以用户、品牌为键的累计分。<code>pred &amp; truth</code> 使用集合交集数命中。把这三处圈出来，再看每个函数在接收什么、交出什么。</p>
+<details class="check" id="source15"><summary>展开与下载内容相同的完整程序 brands.py</summary>
+<pre><code id="program15">import csv
+import sys
+from collections import defaultdict
+from datetime import date, timedelta
+from pathlib import Path
+
+cut = date(2025, 5, 1)
+weights = {"0": 3, "1": 50, "2": 30, "3": 20}
+
+
+def clean(name, lo, hi):
+    seen = {}
+    good = []
+    rejected = []
+    repeated = 0
+    with Path(name).open(encoding="utf-8-sig", newline="") as f:
+        rows = csv.reader(f)
+        header = next(rows, None)
+        if header != ["eid", "user", "day", "action", "brand"]:
+            raise ValueError("请检查列名与列顺序")
+        for i, row in enumerate(rows, 2):
+            if len(row) != 5 or not all(row):
+                rejected.append((i, "字段缺失", row))
+                continue
+            eid, user, day, action, brand = row
+            if eid in seen:
+                if seen[eid] != row:
+                    raise ValueError("同编号冲突 " + eid)
+                repeated += 1
+                continue
+            seen[eid] = row
+            try:
+                t = date.fromisoformat(day)
+            except ValueError:
+                rejected.append((i, "日期格式", row))
+                continue
+            if not lo &lt;= t &lt; hi:
+                raise ValueError("时间越界 " + eid)
+            if action not in weights:
+                rejected.append((i, "未知行为", row))
+                continue
+            good.append((user, brand, t, action))
+    print("有效", len(good), "重传", repeated,
+          "异常", len(rejected))
+    for bad in rejected:
+        print("复核", bad)
+    return good
+
+
+def predict():
+    rows = clean("history.csv", date(2025, 1, 1), cut)
+    points = defaultdict(int)
+    start = cut - timedelta(days=7)
+    for u, b, t, a in rows:
+        factor = 2 if t &gt;= start else 1
+        points[u, b] += weights[a] * factor
+    chosen = defaultdict(list)
+    for (u, b), score in sorted(points.items()):
+        print(u, b, score / 10)
+        if score &gt; 50:
+            chosen[u].append(b)
+    with Path("prediction.txt").open(
+            "x", encoding="utf-8", newline="") as out:
+        for u, brands in chosen.items():
+            out.write(u + "\t" + ",".join(brands) + "\n")
+
+
+def ratio(a, b):
+    return f"{a / b:.4f}" if b else "无定义"
+
+
+def score():
+    pred = set()
+    users = set()
+    with Path("prediction.txt").open(encoding="utf-8-sig") as f:
+        for line in f:
+            u, items = line.rstrip("\r\n").split("\t")
+            brands = items.split(",")
+            if not u.isdigit() or u in users:
+                raise ValueError("检查用户编号或重复行")
+            if (not all(b.isdigit() for b in brands)
+                    or len(brands) != len(set(brands))):
+                raise ValueError("检查品牌格式或重复项")
+            users.add(u)
+            pred.update((u, b) for b in brands)
+    rows = clean("future.csv", cut, date(2025, 6, 1))
+    truth = {(u, b) for u, b, t, a in rows if a == "1"}
+    p, t, h = len(pred), len(truth), len(pred &amp; truth)
+    print("预测、真实、命中", p, t, h)
+    print("误报", sorted(pred - truth))
+    print("漏报", sorted(truth - pred))
+    print("精确率、召回率、F1", ratio(h, p),
+          ratio(h, t), ratio(2 * h, p + t))
+
+
+if sys.argv[1:] == ["predict"]:
+    predict()
+elif sys.argv[1:] == ["score"]:
+    score()
+else:
+    print("用法 python brands.py predict 或 score")</code></pre></details>
+<p>第一次应显示“有效 11、重传 1、异常 1”，再列出八组得分。第二次应显示“有效 7、重传 0、异常 0”，预测、真实、命中分别是 3、5、3，漏报恰为 03/11 与 04/22。三项得分应为 <code>1.0000　0.6000　0.7500</code>。</p>
+<h3>给自己的提交做一次验收</h3>
+<p>把预测文件两行粘贴到下方，也可从图 2 送入当前结果。这里专门核对这套练习的两位编号。先试一次重复品牌，再修复，并尝试只给 03 补上品牌 11。观察误报、漏报分别怎样变化。所有内容只在本页临时计算。</p>
+<figure class="plate" id="accept15">
+<div class="interactive"><label for="input15">提交内容，每行一位用户</label><textarea id="input15" maxlength="2000" rows="5" spellcheck="false">01	11,22
+02	33</textarea>
+<div class="actions"><button id="check15">核验名单</button><button id="tab15">插入制表符</button><button id="broken15">放入重复项</button><button id="restore15">恢复示例</button></div></div>
+<div aria-live="polite" id="verdict15"></div>
+<figcaption>图 3　每行限一位用户，品牌用英文逗号分隔。手动加入漏报项可以验证评分程序，但看过五月账单改出的成绩不能当成盲测结果。</figcaption></figure>
+<details class="check"><summary>把重复品牌去掉后仍提示格式异常，应该检查哪里？</summary><p>打开能显示不可见字符的编辑器，检查用户和第一项品牌之间是否为一个制表符。两个空格、字符反斜线和字母 t 都不等于真正的制表符。再查中文逗号、行末逗号和空行。将页面“恢复示例”的内容与自己的行逐个字段比较。</p></details>
+</section>
+<section id="neighbors"><h2><span>07</span>怎样找到历史里从没碰过的品牌</h2>
+<p>方案 A、B、C 都只在原来接触过的八对中挑选。用户 04 五月买了 22，历史里 04 的动作却只涉及 44、11。再怎么降低阈值，也不能凭空长出 04/22。这是候选范围的问题，给它换个分数公式解决不了。</p>
+<h3>把用户换成一排坐标</h3>
+<p>另取一张能手算的小表，不动本章训练集。按品牌 11、22、33 排列历史偏好。甲为 (3, 0, 1)，乙为 (3, 2, 1)，丙为 (2, 1, 2)。每一维来自相同的行为评分规则。0 只表示缺少该品牌的正向证据。要给甲找邻居，先在相同维度上逐个相减，再决定怎样合并这些差值。</p>
+<table class="simple"><thead><tr><th>比较</th><th>绝对差</th><th>曼哈顿距离</th><th>欧氏距离</th></tr></thead><tbody><tr><td>甲与乙</td><td>0、2、0</td><td>2</td><td>√4 = 2</td></tr><tr><td>甲与丙</td><td>1、1、1</td><td>3</td><td>√3 ≈ 1.73</td></tr></tbody></table>
+<p>曼哈顿距离把各维绝对差相加，乙更近。欧氏距离先平方再相加开方，大偏差的影响更明显，丙更近。这两者都属于明科夫斯基距离。选指数 q ≥ 1，把每个绝对差取 q 次方，求和后再开 q 次方。q 为 1 得曼哈顿距离，q 为 2 得欧氏距离。</p>
+<p>取最近一位邻居时，距离定义一换，选中的人就变了。取距离不超过 1.8 的邻居时，欧氏距离能选中丙，曼哈顿距离一位也选不到。若要把距离换成投票权重，可以取 <code>1 ÷ (1 + 距离)</code>，越近权重越大。直接用距离乘偏好分会让更远的人有更大的话语权。</p>
+<p>在乙、丙的历史里都能找到甲没接触过的 22。用相近读者的偏好生成候选，或用第 14 章按列比较的方法从相似品牌生成候选，都有机会突破原始八对。若整个系统从未见过某个品牌，还要靠内容标签和新品牌探索。稀疏行为、活跃程度差别和价格尺度都可能扭曲距离，别忘了检查每一维的含义。</p>
+<details class="check"><summary>能不能把“买过的品牌一律不推荐”原样从图书馆任务搬来？</summary><p>本例真实购买里有 01/11 和 03/11 两次复购。若硬性删除全部历史购买，光这两项就必漏。可把复购与新品牌分成两条候选通道，分别统计覆盖和误报，再决定给它们多少位置。</p></details>
+</section>
+<section id="project"><h2><span>08</span>把本机实验迁到分布式环境</h2>
+<p>十三行用本机程序足够。现在假设源文件来自很多门店，一次无法装入内存。迁移时最有价值的东西是刚才的八组得分和两行标准答案。它们可以用来验证大系统是否还在做同一件事。从输入到交付，按下面四个关口检查。</p>
+<h3>第一关　能不能重建当时的输入</h3>
+<p>为历史与五月评估分别建立目录。保留原始文件、来源批次、当时可见的最晚到达时间和清洗版本。即使某条记录的行为日期写着四月，五月才补到的记录也不能悄悄放回四月三十日那次真实预测。回放线上条件时需要同时检查发生时间和当时的数据可见性。</p>
+<p>有个人 HDFS 实验目录时，可在全新的相对路径下练习上传和核对。以下命令使用当前 Hadoop 用户的工作目录，请选没有用过的练习批次名。先只上传历史，五月文件留在评估环节。</p>
+<pre><code>hdfs dfs -mkdir -p brand-lab/run01/raw
+hdfs dfs -put history.csv brand-lab/run01/raw/
+hdfs dfs -ls brand-lab/run01/raw
+hdfs dfs -cat brand-lab/run01/raw/history.csv</code></pre>
+<p>检查开头有一行列名、十三行数据及两条 e11。若重复上传提示已存在，先比对来源与批次，另取新批次路径。保留上一批，才有机会调查今天的结果为何与昨天不同。</p>
+<h3>第二关　分组前后的证据是否齐全</h3>
+<p>先按稳定事件编号汇集重传，冲突行隔离复核。将有效行整理成明细表 <code>clean_events</code>。假定表中 <code>uid</code>、<code>brand</code> 为字符串，<code>day_key</code> 为补齐零的年、月、日文本，<code>act</code> 为整数且已限定为 0 至 3。下面的 Hive SQL 从已清洗表开始，计算方案 C 的整数分。原始 CSV 还没去重，不能直接代替该表。</p>
+<pre><code>WITH parts AS (
+  SELECT uid, brand,
+    CASE act WHEN 0 THEN 3 WHEN 1 THEN 50
+             WHEN 2 THEN 30 WHEN 3 THEN 20 END
+    * CASE WHEN day_key &gt;= '2025-04-24'
+           THEN 2 ELSE 1 END AS points
+  FROM clean_events
+  WHERE day_key &gt;= '2025-01-01'
+    AND day_key &lt; '2025-05-01'
+)
+SELECT uid, brand, SUM(points) AS total
+FROM parts
+GROUP BY uid, brand
+HAVING SUM(points) &gt; 50
+ORDER BY uid, brand;</code></pre>
+<p>先去掉 <code>HAVING</code> 一行查看所有八组，按表中顺序应为 56、60、50、52、50、6、40、50。恢复筛选后只剩 56、60、52。有些系统导出的分区文件没有全局顺序，验收时先按键比对值。为了演示才对这张小表全局排序。</p>
+<p>同一个计算也能交给 Spark。每行先映射成 <code>((用户, 品牌), 整数分)</code>，再按键相加，最后筛出超过 50 的对。加法可以先在各分区局部做。若在局部就按 50 过滤，02/33 的 40 和另一分区的 12 都会被丢掉，永远看不到全局的 52。</p>
+<h3>第三关　作业失败后能否安全再跑</h3>
+<p>在 YARN 界面上区分资源还没分到、某一个任务拖慢和下游写出失败。若个别任务的输入远大于其他任务，查是否把整个平台的数据只按品牌这一列分组。改用任务真正需要的完整键，统计各分区输入量。若只是一次写出中断，先核实上游完整性，再向新的临时目录重算。</p>
+<p>若已有用于近实时更新的流作业，新事件先核对编号再计分。日期跨过零点后，七天前那一批的加倍部分要退出。四个月以外的历史还要移除。仅把今天的增量加上去，即使每一条都只处理一次，分数仍会越积越高。可按日保留每对的小计，按截止日重组窗口，并与日终批处理逐键比对。</p>
+<h3>第四关　交出能复查的报告</h3>
+<p>把已验证的候选结果写到新版本，记录输入批次、截止日期、权重、门槛、输出行数与错误样例。交付时先核实文件两行包含三对，再看评估是否覆盖五月所有五对。若服务端要按用户快速查品牌，可把完整版本按用户键写进查询表，核对完成再切换读取版本，保留上一版用于回退。</p>
+<blockquote>一次合格的交付可以这样复述。历史十三行，去掉一次重传，隔离一次未知行为，得到十一条动作、八个组合。方案 C 交出两行三对。五月五个真实组合，命中三对，误报零，漏报两对，F1 为 0.75。漏掉的 03/11 在门槛上，04/22 根本没有进候选。</blockquote>
+<details class="check"><summary>只看最后的 0.75，能证明两套程序生成了完全相同的名单吗？</summary><p>不能。两个程序可能命中不同的三对，却得到相同的 F1。先对预测集合做双向差集，再查每个键的得分、构成它的事件编号与清洗决定。最早出现分歧的那一层，通常比最终报表更接近故障来源。</p></details>
+
+</section>
+<section id="practice"><h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-15-1"><h3>1. 从一行错例逆推门槛</h3><p>拿默认七天的方案 C，把严格门槛从 5 改成 4.9，保持其他条件不变。先在纸上写出新增项，计算三项指标，再用图 2 复核。变化来自哪一次行为？</p><details><summary>查看推导与自查</summary><p>三组只有历史购买、都得 5 分的 02/22、03/11、04/44 入选。只有 03/11 在五月实际购买，对应历史 e03，另外两组是新增误报。预测 6、真实 5、命中 4。精确率 4/6，召回率 4/5，F1 为 8/11，约 0.7273。多命中一条却比 0.75 略低，原因是还多了两条误报。</p></details></article>
+<article class="problem" id="task-15-2"><h3>2. 调整最近天数</h3><p>恢复 5 分严格门槛，只让四月三十日的事件加倍。方案 C 还留下谁？用户 02 的哪个项目刚刚失去资格？</p><details><summary>查看推导与自查</summary><p>01/11 仍有 5 + 0.3 = 5.3，01/22 有 3 × 2 = 6。02/33 的收藏与第一次点击不再加倍，得 2 + 0.3 + 0.6 = 2.9，出局。其余不超过 5。剩两对均命中，召回率 2/5，F1 为 4/7。注意 K 为 1 是最后一个自然日，历史中更早的行为仍参与基础分。</p></details></article>
+<article class="problem" id="task-15-3"><h3>3. 两份名单的精确率相同吗</h3><p>甲预测用户 01 买 11、22，用户 03 买 44。乙只预测用户 01 买 11，用户 02 买 33，用户 04 买 11。用本章五月账单计算，并写出两份误报。可以只交 F1 数字吗？</p><details><summary>查看推导与自查</summary><p>甲命中 01/11、01/22，误报 03/44。乙命中 01/11、02/33，误报 04/11。两者均预测三对、命中两对，精确率 2/3，召回率 2/5，F1 为 4/8。分数一样，覆盖的人和错误各不相同。要判断该补用户还是该换候选，必须看错例清单。</p></details></article>
+<article class="problem" id="task-15-4"><h3>4. 一行重传为什么能越过阈值</h3><p>某次作业输出 04/11 的整数分为 80，明细预期为 40。请列出从结果到原始文件的三次核对。若 e11 的第二条品牌改成 22，是否还应静默删除？</p><details><summary>查看推导与自查</summary><p>第一查累计明细，80 是两次 40 还是一次权重错算。第二按 04/11 展开事件，检查两次是否同编号、是否连接维度表时被扩成两行。第三回查原始批次与清洗统计，正常应有一条重传。若同编号对应两个品牌，已经发生冲突，应保留两行证据并阻止发布，待查清后重跑。</p></details></article>
+<article class="problem" id="task-15-5"><h3>5. 用一次对照发现未来信息</h3><p>你怀疑预测程序偷用了结果。保持历史、参数和环境固定，在另一份练习目录里把 m06 的品牌从 22 改成 44。分别说明方案 C 的预测、方案 A 的命中数和真实集合大小应否变化。</p><details><summary>查看推导与自查</summary><p>历史没变，A 和 C 的预测清单都必须完全一样。五月的 04/22 被 04/44 取代，真实集合仍有五对。A 恰好预测过 04/44，命中由两对增至三对，C 的命中仍是三对。若预测随这次修改发生变化，先核查是否把评估目录读进训练路径。</p></details></article>
+<article class="problem" id="task-15-6"><h3>6. 交一份可以独立验收的版本</h3><p>把方案 C 改成“至少两种规则同意才推荐”，保留 A、B，令 C 的门槛为严格大于 5.5，最近七天不变。列出三组投票、最终提交文件、漏报与 F1，并说明分区合并时怎样防止同一个模型投两票。</p><details><summary>查看推导与自查</summary><p>A 和 B 共同选中 01/11。C 留下 01/11、01/22，前者获三票，后者由 B 与 C 支持。02/33 只剩 B 一票。最终只写一行 <code>01　11,22</code>，实际文件中间使用制表符。漏报 02/33、03/11、04/22。预测 2、真实 5、命中 2，F1 为 4/7。以用户、品牌为键，把模型名称装入集合再数不同名称，重复送达的同一份模型结果只能投一票。</p></details></article>
+<article class="problem" id="task-15-7"><h3>7. 一个新版本只出了半张表</h3><p>历史核对与八组分数都正确。发布时已有一部分查询读到新结果，另一部分仍读旧结果。给出临时恢复办法、重新发布条件，以及一个能发现整张表缺行的检查。</p><details><summary>查看推导与自查</summary><p>若仍有完整旧版，先让所有查询统一读旧版，保留失败版本的写入清单和日志。在隔离的新版本重跑，核对预期键集合与落库键集合的双向差集，逐用户核对品牌列表和总项数，再验证一批读取请求。确认完整后统一切换读取版本。仅检查“能查到用户 01”发现不了 02 整行缺失。</p></details></article>
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>第四版教材共 14 章。这一章依据课程第 15 章的电商开发案例拓展，示例数据为教学构造。</p>模型与评价口径对应本课程拓展课件第 8–24 页。可对照<a href="https://developers.google.com/machine-learning/crash-course/classification/accuracy-precision-recall">精确率、召回率与 F1</a>和<a href="https://developers.google.com/machine-learning/recommendation/collaborative/basics">协同过滤的反馈矩阵</a>核对术语。数据、时间倍数和代码为本章练习设计。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频提供项目处理流程的参考。用户品牌预测与评估公式按第 15 章课件讲解。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1xaL4zgE6F/?p=1&amp;t=8">P1　00:08</a></td><td>提取访问日志中的有效字段</td></tr><tr><td><a href="https://www.bilibili.com/video/BV15CVMzAEqX/?p=1&amp;t=24">P1　00:24</a></td><td>从原始日志解析并写入列式文件</td></tr><tr><td><a href="https://www.bilibili.com/video/BV191VJz8EW9/?p=1&amp;t=276">P1　04:36</a></td><td>对明细做分组统计</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1z1VqzWEq4/?p=1&amp;t=7">P1　00:07</a></td><td>怎样向使用者展示结果</td></tr></tbody></table></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="14.html"><small>上一章</small>大数据应用与可视化</a><a href="../classic.html#focusMix"><small>全书自测</small>重点混练 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html" aria-current="page"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="15.js?v=2"></script>
+</body></html>

@@ -1,0 +1,18 @@
+
+#calc15 table{font-size:.87em}
+#bench15 p,#verdict15{font-size:.92em;line-height:1.85;overflow-wrap:anywhere}
+#bench15 span,#trace15 .hit15{font-weight:650;color:#08685c}
+#accept15 textarea{width:100%;resize:vertical;padding:.7em;font:16px/1.65 var(--mono);tab-size:5;border:1px solid #9ab1aa;border-radius:3px;background:var(--paper);color:var(--ink)}
+#accept15 label{display:block;margin:.35em 0}
+#verdict15{margin:.9em 0;white-space:pre-wrap}
+#tune15 .actions{margin:1em auto}
+#tune15 label{font-size:.91em}
+#tune15 output{min-width:3em}
+#trace15 .queue15{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:9px;margin:1em auto}
+#trace15 .queue15 span{border:1px solid #bcc9c6;padding:.23em .6em;font:1em var(--mono)}
+#trace15 .queue15 .hit15{background:#d9efe8}
+#trace15 .queue15 .cut15{text-decoration:line-through;background:#f6ece4}
+#verdict15[data-state="error"],#notice15[data-state="error"]{color:#943d19}
+@media print{#source15,#source15 pre{break-inside:auto}#source15 pre{font-size:8.4pt}#tune15{break-inside:auto}}
+
+@page{@bottom-center{content:"15　 /　 " counter(page)} @top-right{content:"第 15 章　电商数据分析实战"}}

@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="早上八点，一份故障分析报告没有按时生成。工程师在 HDFS 上能看到昨晚的原始文件。计算程序已经提交，管理页面上还有 11 GiB 可用内存。最急的一项分析只需要 8 GiB，为什么迟迟没有启动？我们要顺着这份报告，找出谁有权把它安排到哪一台机器上。">
+<title>YARN 与架构演进 · 集群还剩 11 GiB，为什么申请 8 GiB 仍在等？ · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="08.css?v=2">
+</head>
+<body data-chapter="8" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 8 章　YARN 与架构演进</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 8 章　YARN</a>
+<a href="#boundary"><i>01</i><span>先判断哪一层停住了</span></a>
+<a href="#standby"><i>02</i><span>同一份目录，谁能接手</span></a>
+<a href="#federation"><i>03</i><span>同一批磁盘，能否让两组人分管</span></a>
+<a href="#resource"><i>04</i><span>从固定槽位到按需分配</span></a>
+<a href="#lifecycle"><i>05</i><span>从一次提交跟到最后一次心跳</span></a>
+<a href="#placement"><i>06</i><span>把 11 GiB 的疑问算清楚</span></a>
+<a href="#queues"><i>07</i><span>空位够了，为什么仍然要排队</span></a>
+<a href="#ecosystem"><i>08</i><span>一张报告怎样穿过不同工具</span></a>
+<a href="#evidence"><i>09</i><span>一次只排除一种可能</span></a>
+<a href="#practice"><i>10</i><span>独立练习</span></a>
+<a href="#references"><i>11</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 8 章　/　YARN 与架构演进</p><h1>集群还剩 11 GiB，为什么申请 8 GiB 仍在等？</h1>
+<p class="lead">早上八点，一份故障分析报告没有按时生成。工程师在 HDFS 上能看到昨晚的原始文件。计算程序已经提交，管理页面上还有 11 GiB 可用内存。最急的一项分析只需要 8 GiB，为什么迟迟没有启动？我们要顺着这份报告，找出谁有权把它安排到哪一台机器上。</p></div>
+<section id="boundary">
+<h2><span>01</span>先判断哪一层停住了</h2>
+<p>把昨天留下的材料摊开。传感器发出的记录存进 HDFS，分析程序先按设备计数，再把计数与维修记录配对。早上应该多出一个结果目录。现在没有。仅凭这一条现象，至少有三条路值得查。</p>
+<table class="simple"><thead><tr><th>先做的检查</th><th>这一步能提供的证据</th></tr></thead><tbody><tr><td>列出输入路径</td><td>名称服务能不能按路径找到文件</td></tr><tr><td>读一份小样本</td><td>这份样本的字节能否从数据节点读回</td></tr><tr><td>查应用编号</td><td>集群是否接受了申请，有没有启动计算</td></tr></tbody></table>
+<p>能列出路径只证明目录查询这一步成功。能读一个文件也只覆盖了它涉及的块。即使所有输入都可读，程序仍然可能没有得到运行所需的内存。这三件事分别有不同的负责人。</p>
+<h3>第一代系统有两处工作特别集中</h3>
+<p>回忆第 3 章。DataNode 存放大量块，NameNode 在内存里管理文件名、目录、文件与块的对应关系。早期一个集群的整棵目录树都交给一个名称节点。它一旦停机，新的路径请求难以继续。它若一直正常，文件数猛增又可能把它的内存和处理请求的能力耗尽。</p>
+<p>再看第 7 章。第一代 MapReduce 的 JobTracker 既要知道全场哪些机器有空位，又要跟踪每个作业里的每次任务尝试。一个作业出错要重试哪一片、下一个作业能拿到几台机器，都压在同一个服务上。增加工作节点，中心要接收的心跳和进度也跟着增长。</p>
+<p>后来 Hadoop 沿三条思路改进。需要在一个名称节点故障后继续服务，就维护能接手的同伴。需要管理超出单机能力的目录，就让几组名称节点各管一部分。需要让不同计算程序共享一批机器，就独立出一套全局资源管理机制。下面先走通存储侧的两条，再回到那项 8 GiB 的申请。</p>
+<details class="check"><summary>把所有数据都再复制一份，能让停止服务的名称节点立即恢复吗？</summary><p>副本增加了块内容的可选位置。新客户端查路径时仍需要有人解释目录、定位块并回答权限问题。若连路径服务都联系不到，增加数据副本不能解决这一步。反过来，目录服务有热备，也不能凭空还原已经丢掉的全部块副本。</p></details>
+</section>
+<section id="standby">
+<h2><span>02</span>同一份目录，谁能接手</h2>
+<p>昨晚最后一次操作把 <code>/reports/tmp</code> 改成了 <code>/reports/final</code>。客户端已经收到成功答复，接着服务断线。新接手的机器若仍只知道 tmp，用户就会看到一个已经成功的改名倒退了。把“换一台机器”想清楚，至少要回答两个问题。它知道改到哪一步了吗？旧机器是否还可能继续改？</p>
+<h3>从一张快照开始</h3>
+<p>把每次目录修改依次编号，称为事务编号。假设一份目录快照 FsImage 已包含 1 到 100 的修改，后面发生了 101 创建临时目录、102 写入文件的有关元数据、103 改名。为了便于推演，把实际可能涉及多条记录的操作简化为编号事件。操作日志 Edits 依次记下后续变化。</p>
+<p>传统非高可用部署里的 SecondaryNameNode 会周期性地取到快照和日志，把修改合入新的检查点。若最新检查点做到 102，下次恢复只需在它上面继续应用 103。缩短重放日志的长度很有用。可是，做出检查点本身没有建立自动接管入口、持续跟随以及阻止旧主继续写的机制。把第二名称节点直接当成随时可接手的备机，会漏掉这些条件。</p>
+<h3>一主一备怎样跟上同一条日志</h3>
+<p><strong>高可用</strong>（High Availability，HA）关注故障后服务能否继续。以两个名称节点的典型配置为例，Active 对外处理目录修改，Standby 跟随更新。同一组 DataNode 把心跳与块报告发给两边，待命节点也能维护块位置信息。</p>
+<p>一种常用的共享日志方案叫 QJM。让三个独立日志节点 JournalNode 分别保存目录修改。当前主节点提交第 103 条，至少要让三个中的两个可靠地记下。待命者不断读取这些记录，更新自己的目录。它可以短暂落后，正式接手服务之前必须完成必要的日志恢复，追到已提交的位置。</p>
+<div class="equation"><b>多数门槛 = ⌊日志节点数 ÷ 2⌋ + 1</b><span>三台要两台，五台要三台。三台里的任意两个，两组之间一定有共同成员。四台仍至少要三台，仅就多数写入而言仍只能容忍一台不可用。</span></div>
+<p>多数集合相交，让下一批参与恢复的节点有机会看到之前已经确认的记录。要让它们拒绝过时的写入者，还需要协议记录新旧写入者的先后关系。日志节点只保存目录变化，视频或传感器文件本身仍由 DataNode 存。</p>
+<h3>为什么不能看到超时就立刻换主</h3>
+<p>站在待命机这边看，旧主突然不回话了。可能真的关机，也可能只是两边网络断开，旧主仍能服务另一批用户。若两边都承认自己有权修改同一棵目录树，两个客户端可能拿到彼此冲突的成功答复。这种状况常叫<strong>脑裂</strong>。</p>
+<p>自动故障切换配置中，ZKFC 是守在名称节点旁的故障切换控制进程。它检查本机服务健康，借助 ZooKeeper 协调谁能成为当前主节点。隔离旧主的措施称为 <strong>fencing</strong>。QJM 对写入者有排他约束，防止旧主继续提交共享日志。还要按部署处理旧主可能提供过期读的问题。选出候选人、确保旧主不再干扰、恢复日志、通过逻辑服务名重新连接，都会花时间。</p>
+<figure class="plate" id="yha">
+<div class="interactive">
+<p>103 已向客户端确认，待命节点只应用到 102。旧主暂时失联。三台日志节点原本都已记录 103，可以模拟其中几台也失联。</p>
+<div class="controls"><button data-jn="0" type="button">J1</button><button data-jn="1" type="button">J2</button><button data-jn="2" type="button">J3</button></div>
+<p id="yjstate"></p>
+<div class="controls"><button id="yjfence" type="button">确认旧主隔离</button><button id="yjread" type="button">恢复并应用日志</button><button id="yjtake" type="button">尝试接管</button><button class="quiet" id="yjreset" type="button">重回断线时</button></div>
+<p class="response" id="yjnote" role="status"></p>
+</div><figcaption>图 1　接管前的三个条件。纸上模拟可先断开 J2、J3，再恢复 J2。比较每一步能否取得多数、能否看到 final、能否开始服务。这里假设选举已选定候选者，其余健康检查均正常。</figcaption>
+</figure>
+<p>模拟里把恢复写入权限和补齐日志合成一次动作，因此这一步要求多数节点在线。真实的待命节点在正常运行期间也在不断跟读。界面供你检验必要条件，线上由协议完成切换，不能凭肉眼看到一台机器不响应就手动把另一台强行提升。</p>
+<details class="check"><summary>客户端能看到 final，却打不开目录里的一个文件，能直接说切换失败吗？</summary><p>先分辨报错来自权限、路径解析还是缺少可读块。final 可见说明改名至少已经在这次查询中生效。若故障只影响某个文件的一段，要继续查那一块的位置、数据节点和客户端到它们的网络。目录变更与块内容有各自的证据。</p></details>
+</section>
+<section id="federation">
+<h2><span>03</span>同一批磁盘，能否让两组人分管</h2>
+<p>这次没有机器故障。监控看到磁盘还有一半空闲，名称节点内存却快满了。存储同样多的字节，一万个大文件与上亿个小文件，会带来截然不同的目录项和块信息数量。给现有名称节点配一台始终同步的备机，两台依然都要容纳整棵树。</p>
+<p>把文件名、目录及其组织关系视作一套独立的命名体系，称为<strong>命名空间</strong>。HDFS Federation（联邦）允许多套命名空间并存，每套由自己的名称服务管理。假设把采集的海量小文件交给甲，把分析报告交给乙，分别统计目录操作量和元数据规模。</p>
+<table class="simple"><thead><tr><th>客户端看到的入口</th><th>实际归属</th><th>管理的块集合</th></tr></thead><tbody><tr><td>/raw</td><td>甲的 /events</td><td>块池 A</td></tr><tr><td>/reports</td><td>乙的 /daily</td><td>块池 B</td></tr></tbody></table>
+<p>负责把入口翻译成真实命名空间与路径的规则，叫作<strong>挂载表</strong>。按上表访问 <code>/reports/12</code>，客户端匹配 reports，把余下的 12 接到乙的 daily 后面，改去乙的 <code>/daily/12</code> 查询。看起来像一棵大树，后面有两套独立的管理者。</p>
+<p>一个命名空间所管理的块构成一个<strong>块池</strong>。同一台 DataNode 可以既保存块池 A 的内容也保存块池 B 的内容，并分别向相应服务汇报。假如甲那套名称服务暂时中断，乙仍可能照常提供报告。若两套服务用的磁盘都被采集任务打满，报告还是可能变慢。要把性能隔开，还得看底层设备和网络。</p>
+<p>有人准备把甲下面的文件直接改名到乙。第 3 章里同一命名空间内改名通常能只更新元数据。这里跨了两个管理者，不能直接套用同一棵树上的原子改名。迁移前要确认具体文件系统接口的支持情况，常见做法是复制到新位置、核对数据，再按计划切换入口。</p>
+<details class="check"><summary>若每套目录都要能在一台名称节点停机后接着服务，一共要几套管理进程？</summary><p>两套命名空间分别配置一主一备，需要四个名称节点进程。平时两个主分别负责自己的目录，另外两个跟随对应的主。联邦分担管理负载，HA 保护每一份管理职责。共用的磁盘、日志服务和电源还需单独安排故障隔离。</p></details>
+</section>
+<section id="resource">
+<h2><span>04</span>从固定槽位到按需分配</h2>
+<p>回到早上八点。输入的路径、权限和样本读取都通过，应用编号也拿到了。工程师说“给我一台机器”，管理员还得问，需要整台吗？要用多少内存？计算时能同时用几份处理能力？如果只用一小部分，其他人能否一起用？</p>
+<p>先看第一代的一种典型安排。一台机器预留两个 Map 槽和两个 Reduce 槽。某一刻还有五个 Map 排队，两个 Map 槽都在忙，两个 Reduce 槽却闲着。若槽位类别固定，就只能等。即便来的是一个只需要很少内存的短任务，也要占一个完整名额。与此同时，另一个计算框架还得自己设法分配机器。</p>
+<p>Hadoop 2 引入 <strong>YARN</strong>（Yet Another Resource Negotiator）。把集群能提供的资源和应用需要的资源都表达成可比较的数量，交由集群统一分配。一份分配要说明在哪台机器、可以使用多少资源。这样的执行资源及其运行环境称为 <strong>Container</strong>，中文常译作容器。这里不用预设采用了某种特定的容器软件。</p>
+<p>先认两个量。GiB 表示内存容量，1 GiB 等于 1,024 MiB。vcore 表示调度时计量处理能力的虚拟核心。vcore 的分配与物理核心的独占、限速如何对应，取决于调度和隔离配置。下面的算例规定这两项都要够，申请量按给定整数分配，不再向上取整。</p>
+<h3>一张全场清单，一份应用计划</h3>
+<dl class="definitions"><dt>ResourceManager，RM</dt><dd>集群的全局资源管理者。内部的应用管理组件接受提交、安排启动应用的首个容器，必要时按策略重启应用管理进程。调度器根据节点资源和队列政策决定把哪些资源分给哪些应用。</dd>
+<dt>NodeManager，NM</dt><dd>驻在工作节点的代理。知道本机容器的状态，向 RM 报告资源和健康情况。收到有效启动请求后负责准备本机环境、启动并监控对应进程。</dd>
+<dt>ApplicationMaster，AM</dt><dd>一个应用本次运行的组织者。知道这份报告有哪些任务、先后依赖是什么、多久交一次进度。它向 RM 协商资源，选定哪项任务使用已经分给自己的容器，联系相应 NM 去启动。</dd>
+<dt>Container</dt><dd>分给应用的一份有位置和资源额度的执行环境。AM 自己也要在某处运行。计算并发上限前，先确认题目给的是整机额度还是扣除 AM 之后的余量。</dd></dl>
+<p>上一章报警计数程序仍负责读一行发出哪些键、每组怎样加总。现在 RM 可以同时给这个程序和一个 Spark 应用分资源，两者各自安排内部计算。这样，调度器不需要懂报警代号，MapReduce 也不用为全场其他应用分配机器。</p>
+<details class="check"><summary>谁知道“白班那一片算错了，要重跑”？谁知道“乙机还空着两份处理能力”？</summary><p>前一条是具体应用内部的任务判断，由了解作业逻辑的 AM 组织处理。后一条由乙机的 NM 上报，进入 RM 的资源视图。RM 分给应用一份额度，仍要通过该节点的 NM 兑现为运行中的进程。</p></details>
+</section>
+<section id="lifecycle">
+<h2><span>05</span>从一次提交跟到最后一次心跳</h2>
+<p>对照图 2，先找出最早出现的容器。此时应用自己的 AM 还没运行，谁替它提出第一次申请？再找到第二个容器，看申请方发生了什么变化。</p>
+<figure class="plate" id="yflow"><figcaption>图 2　普通受管应用从提交到结束。客户端交给 RM，RM 安排首个容器，NM 启动 AM。AM 注册、申请资源，取得分配后通知 NM 启动任务，最后汇报完成并注销。</figcaption></figure>
+<p>第一次由 RM 的应用管理组件为 AM 安排启动所需的资源。选中的节点上，NM 启动 AM。AM 向 RM 注册后，可以周期性报告进度、提出新的资源需求，或者归还已经不用的资源。收到分配时，AM 得知可用容器及所在节点，还需要把启动所需的程序和参数交给对应的 NM。</p>
+<p>任务执行期间有几种不同的汇报。节点是否健康、容器是否还在，主要由 NM 报给 RM。白班文件读了多少、任务能否继续，应用的执行进程向本应用的管理者汇报。AM 自己也与 RM 保持通信。画时序图时若把“更新任务进度”与“申请容器”都画成从计算进程直接到全局调度器，就把工作又集中回了旧架构。</p>
+<p>运行中有一个进程退出，首先看它是谁。普通任务退出，AM 可在策略允许时申请替代资源重试。若是 AM 出错，RM 可按尝试次数等策略启动新的 AM，能恢复多少已有进度取决于框架。若是 RM 故障，另有 RM 高可用机制可以切换管理权，恢复效果还与状态存储和工作保留配置有关。给 HDFS 配好的名称节点主备不会同时给 RM 提供接管。</p>
+<details class="check"><summary>调度日志已经出现“分配成功”，为什么工作进程可能还没开始读文件？</summary><p>先分配资源，再由 AM 请求 NM 启动。节点可能还在准备依赖包、创建工作目录或等待进程初始化，也可能启动失败。先查容器状态与启动日志。如果根本没有读取动作，改写 map 函数通常还触不到问题所在。</p></details>
+</section>
+<section id="placement">
+<h2><span>06</span>把 11 GiB 的疑问算清楚</h2>
+<p>现场有两台工作节点，分别叫甲、乙。每台可交给 YARN 的资源为 8 GiB、4 vcore。AM 已经在甲占了 2 GiB、1 vcore。甲还剩 6 GiB、3 vcore，乙仍有 8 GiB、4 vcore。有三项互相独立的分析工作，目标是让三项同时运行。</p>
+<table class="simple"><thead><tr><th>申请</th><th>内存</th><th>处理能力</th></tr></thead><tbody><tr><td>短任务一</td><td>3 GiB</td><td>1 vcore</td></tr><tr><td>短任务二</td><td>3 GiB</td><td>1 vcore</td></tr><tr><td>长任务</td><td>8 GiB</td><td>3 vcore</td></tr></tbody></table>
+<p>先把短任务一放在乙。现在甲还剩 6，乙还剩 5，合计 11。长任务提出 8 GiB 请求，需要找到一台能容纳整个进程的节点。把两台空闲内存写成 <code>6 + 5</code>，加法虽能求出集群总量，却没法让单个容器同时住在两台机器上。</p>
+<figure class="plate" id="yplace">
+<div class="interactive">
+<p>选中一项任务，再选择放到甲还是乙。先复现 11 GiB 的等待，接着撤回一次安排，争取让三项同时运行。</p>
+<div class="controls" id="ytasks"><button type="button">短任务一</button><button type="button">短任务二</button><button type="button">长任务</button></div>
+<div id="yhosts"></div>
+<div class="controls"><button id="ytoA" type="button">放到甲</button><button id="ytoB" type="button">放到乙</button><button class="quiet" id="yundo" type="button">撤销</button><button class="quiet" id="yreset" type="button">重新安排</button></div>
+<p class="response" id="yreport" role="status"></p>
+</div><figcaption>图 3　每行两条刻度分别表示内存与虚拟核心的使用量，已计入甲上的 AM。资源额度按节点判断。这里练习纸面规划，真实运行的进程不能用撤销键搬走。</figcaption>
+</figure>
+<p>长任务只能放到乙。把它放好，乙剩 0 GiB、1 vcore。两个短任务一起放甲，加上 AM 一共占 8 GiB、3 vcore。合在两台上还空着 2 vcore，内存却恰好用完。若再来一项要 1 GiB、1 vcore 的工作，它也得等待。</p>
+<div class="equation"><b>同规格可放数 = 两个上限中较小的一个</b><span>每台先算 ⌊可用内存 ÷ 单项内存⌋，再算 ⌊可用核心 ÷ 单项核心⌋，取较小值。最后才把各台可放数相加。</span></div>
+<p>公式假定两种资源都参与约束，任务可以去任一节点，队列额度等条件也满足。现实中还可能有最小分配单位、单次申请上限、节点标签和数据本地性等待。只有知道题设，才能把一个上界当成实际可分配数。</p>
+<details class="check"><summary>现场不能撤销，也不能杀掉正常运行的任务，怎样让长任务尽早开始？</summary><p>确认乙上的短任务什么时候完成，避免新的短任务继续占用唯一能接纳长任务的节点。按调度策略等待或预留合适位置。若长任务的 8 GiB 只是估计，可根据历史峰值与运行开销重新评估。直接把申请值改小有可能导致进程超限退出。</p></details>
+</section>
+<section id="queues">
+<h2><span>07</span>空位够了，为什么仍然要排队</h2>
+<p>两组人共享十份完全相同的资源，每份都能独立运行一项任务。采集组先交了二十项，分析组稍后交了两项。十个位置已经全部占用。现在让时钟走到下一次有位置空出来的时刻，比较几条规则。</p>
+<p><strong>先来先服务</strong>（FIFO）的简化模型按提交次序让排在前面的作业先获得空位。若前面的作业还有很多项可启动，后来的两个短任务可能等很久。它的好处是次序容易解释，代价是一个大作业能显著影响后面的等待时间。</p>
+<p><strong>容量调度</strong>（Capacity Scheduler）可为不同队列约定保障份额。假定采集组 60%，分析组 40%，允许空闲份额被借用。分析组没有任务时采集组可以占用十份。分析组来两项后，若没有立即抢占，随着位置自然释放，调度器会考虑让低于保障份额的分析组获得资源。它现在只需要两份，其余仍可被使用。保障份额也不等同于硬上限。</p>
+<p><strong>公平调度</strong>（Fair Scheduler）的直观目标是让持续有需求的参与者随时间获得适当份额。若只有两个同权重队列，各有足量任务，简化后会朝五比五调整。分析组只需两份时则不必空出另外三份。权重、最小份额、上限、抢占和资源维度都会改变实际结果。先说明用了哪条规则，再推哪项能开始。</p>
+<details class="check"><summary>队列有 40% 的保障，能由此推出一提交立即拿到四台机器吗？</summary><p>要看分母是内存、综合资源还是本例中等大的位置。即使换算成四个位置，旧任务是否允许被抢占、要多久释放、申请是否能放进单台机器都会影响时间。先给出稳态份额，再另说何时能达到。</p></details>
+</section>
+<section id="ecosystem">
+<h2><span>08</span>一张报告怎样穿过不同工具</h2>
+<p>值班工程师临时追加需求，按车间列出发生次数最多的两种报警。东区有 H、F、H、S、F、H，西区有 S、F、S、H。按车间和类型计数，东区 H 3、F 2、S 1，西区 S 2、F 1、H 1。西区第二名并列，先约定同次数按代号升序，只取两条。结果是东区 H、F，西区 S、F。</p>
+<p>这件事可以拆成读取、按两个字段分组、计数、按车间再次分组、组内排序并取前两项。若在所有车间混合的列表上只取前两条，西区很可能连一个名额也没有。先把每一步消费什么和产生什么写清楚，才看得出工具分别省掉哪部分劳动。</p>
+<h3>Pig 把数据流写成几步</h3>
+<p>在早期 Hadoop 生态中，Pig 允许用 Pig Latin 脚本描述数据如何变化。以下片段假定输入每行的车间、代号用制表符分开。第一遍把同一车间同一代号的记录放在一组，用 COUNT 得到次数。第二遍把计数结果按车间重组，再在每组内部排序取前二。即便环境没有安装 Pig，也可以把上面的十次报警写成下面每个变量对应的表。</p>
+<pre><code>events = LOAD 'alarms' AS (room:chararray, code:chararray);
+g = GROUP events BY (room, code);
+totals = FOREACH g GENERATE group.room AS room,
+    group.code AS code, COUNT(events) AS n;
+rooms = GROUP totals BY room;
+best = FOREACH rooms {
+    ranked = ORDER totals BY n DESC, code ASC;
+    firsttwo = LIMIT ranked 2;
+    GENERATE FLATTEN(firsttwo);
+};
+DUMP best;</code></pre>
+<p>这里的 LOAD 描述读取，GROUP 形成组，FOREACH 对每组套用生成规则，FLATTEN 把选出的记录展开。数据流脚本使人可以从每步希望得到的表出发，由执行系统负责翻译成更低层的计算步骤。</p>
+<h3>Tez 为什么把步骤连成图</h3>
+<p>假设上一步计数后要与车间资料连接，随后再按区域汇总。若拆成多个独立的 MapReduce 作业，作业之间常常要把中间结果完整写回 HDFS，然后再由下一作业读出。两次作业之间若交接了 12 GiB，按一份逻辑内容计算，仅这一处就有 12 GiB 写和 12 GiB 读。</p>
+<p>把计算步骤画成点，用有方向的连线表示数据依赖。沿箭头走不会绕回原点，这样的图叫作有向无环图（DAG）。Tez 允许把多个处理步骤组织成同一张执行图，合适的边可以省掉前后两个独立作业间的文件交接。分组仍可能需要跨节点传输，内存不够仍可能落盘。省掉上述 24 GiB 逻辑交接量不能直接推出运行时间减半。</p>
+<p>Spark 同样能分析依赖，并允许明确保留会再用的数据。若计数既用于全厂报告，也用于每个车间的趋势分析，可以评估保留计数结果是否值得。第 10 章会算清哪些分区真正被复用。</p>
+<h3>Kafka 放在什么地方</h3>
+<p>报警是全天连续产生的。生产程序可把事件写入 Kafka 的主题，不同消费组按各自进度读取。一组及时触发通知，另一组把事件归档供次日统计。某组暂停时，能否回来再读取旧记录，取决于记录是否仍在保留范围内以及消费位置是否可用。Kafka 负责事件传递与保留，报警计数仍由消费端或分析框架完成。</p>
+<p>从设备到报表，可能经过 Kafka、归档程序、HDFS、计算框架，再把结果交给查询系统。YARN 可以为部署在它上面的计算应用分配资源。具体集群里哪些服务由 YARN 管理，要看部署方式。一个系统能与 Hadoop 交换数据，并不意味着它的每个进程都向 RM 申请过容器。</p>
+</section>
+<section id="evidence">
+<h2><span>09</span>一次只排除一种可能</h2>
+<p>拿到报障“提交后一直没结果”，先拿应用编号。下面是安装并配置好 YARN 客户端后可做的只读检查。在能访问集群且有查看权限的终端中，把示例编号换成实际编号。先列出应用，再查看单次状态、运行尝试、节点和可用日志。</p>
+<pre><code>yarn application -list -appStates ALL
+yarn application -status application_1700000000000_0001
+yarn applicationattempt -list application_1700000000000_0001
+yarn node -list -all
+yarn logs -applicationId application_1700000000000_0001</code></pre>
+<p>状态 <code>ACCEPTED</code> 表示应用已获调度器接受，可能在等 AM 容器，也可能 AM 还未完成注册。状态 <code>RUNNING</code> 说明应用已进入运行阶段，内部仍可能有等资源的任务。进入终态后，还要查看最终结果与诊断文字。取不到日志时先确认日志聚合、生命周期和查看权限。</p>
+<h3>没有集群时，在这三份记录上练习</h3>
+<pre><code>08:00   ACCEPTED    AM 尚无分配
+08:02   RUNNING     AM 在甲，短任务一在乙
+08:03   RUNNING     申请 8192 MiB，甲余 6144，乙余 5120
+08:06   RUNNING     乙释放短任务，长任务取得分配
+08:07   RUNNING     长任务容器启动失败，依赖包路径不存在</code></pre>
+<p>在 08:03 画一条横线，写下你的判断。两台节点都装不下整份 8,192 MiB 的申请。再看 08:06，旧判断所依赖的空闲量变了，调度器已经给出分配。08:07 需要核对依赖包的实际路径、提交时的资源配置以及节点启动日志。若还在增加内存，改到的是前一个问题。</p>
+<details class="check"><summary>同事说“08:07 程序肯定已经执行过第一行 map”，能从记录推出吗？</summary><p>只知道任务容器尝试启动且准备依赖失败。正常的用户函数可能尚未获得执行机会。可以寻找应用端任务进度、初始化日志和输入记录计数作进一步证据。若只有 AM 的心跳，它只能证明该管理进程还在联系 RM。</p></details>
+</section>
+<section id="practice">
+<h2><span>10</span>独立练习</h2>
+<article class="problem" id="task-08-1"><h3>1. 三份日志，哪一条已获得确认</h3><p>三个日志节点 J1、J2、J3。修改 201 已在 J1、J2 可靠记录并向客户端确认。修改 202 只知道写到了 J1，客户端在收到结果前断线。随后 J1 不可达。能否断定两条都成功？还要做什么？</p><details><summary>查看推导与自查</summary><p>201 已由两个节点确认，达到了多数。J1 失联后 J2 仍有这条记录。新的多数 J2、J3 与旧的 J1、J2 至少交于 J2。接管方需经过日志恢复和同步，把已确认的修改带过来。</p><p>关于 202，现有证据没有给出一次可靠的多数确认。客户端也不能仅从未收到答复断定最终状态。等待切换完成，检查目标路径及操作结果，再按业务的重试语义处理。应避免在状态未知时盲目重复非幂等操作。</p></details></article>
+<article class="problem" id="task-08-2"><h3>2. 一百倍的小文件和一次停机</h3><p>业务希望分散快速增长的文件目录，还要让任一组名称服务在一台机器故障后继续工作。现有甲、乙两个业务，均要共享原有数据节点。画出一套配置，并说出哪一种资源干扰依然存在。</p><details><summary>查看推导与自查</summary><p>让甲、乙各用一套命名空间和块池。配置挂载入口，确保各自路径转到对应服务。每套名称服务各有一个活跃和一个待命进程，并配好日志同步和故障切换。把主备置于独立故障域，避免一台机器带走同组两个进程。</p><p>两边数据块仍可共用一批 DataNode。甲持续写入可能占满共享磁盘带宽或网络。只给一棵树加备机，仍然需要每台持有全部元数据。只拆两棵树，又没有保护各自的单点。</p></details></article>
+<article class="problem" id="task-08-3"><h3>3. 并发数为什么算多了一项</h3><p>扣除 AM 和其他工作后，甲剩 10 GiB、2 vcore，乙剩 5 GiB、5 vcore。每项任务需 3 GiB、2 vcore，两个维度都严格限制。能同时启动几项？如果长期需要再加一项，给哪台加多少资源可以做到？</p><details><summary>查看推导与自查</summary><p>甲的两个上限是 3 与 1，只能放 1 项。乙的上限是 1 与 2，也只能放 1 项。全场共 2 项。若把内存与核心先合起来，得到 15 GiB 和 7 vcore，会误以为可以放 3 项。</p><p>乙增加 1 GiB 后变成 6 GiB、5 vcore，可容纳两项。或给甲增加 2 vcore，让它也能放两项。先识别每台的限制因素，再决定补哪一种资源。</p></details></article>
+<article class="problem" id="task-08-4"><h3>4. 第一份容器里运行了谁</h3><p>一个普通受管 MapReduce 应用的记录依次出现“提交成功”“容器 1 启动”“AM 注册”“取得容器 2、3”“Map 开始”。有同学把容器 1 算成了第一项 Map。请修正时间线，并说明容器 2 所在节点掉线后的分工。</p><details><summary>查看推导与自查</summary><p>AM 还没有启动时，RM 已经能安排第一份资源。容器 1 承担 AM，注册后 AM 才进一步申请任务资源。容器 2、3 提供给内部任务，具体启动由对应 NM 执行。</p><p>节点失联可从 NM 心跳异常等发现，RM 更新节点与容器状态，AM 结合任务完成情况判断重试并申请替代容器。若丢了本机中间结果，可能还要重做已经结束的 Map。不能由三份容器直接推出三个 Map。</p></details></article>
+<article class="problem" id="task-08-5"><h3>5. 保障份额借出去后，紧急工作来了</h3><p>十二个等大的位置，甲队列保障三分之二，乙保障三分之一。允许借用、禁止抢占。甲已占满十二个位置，乙随后提交六项。之后甲有三项完成，假设调度器把这三个位置都优先给乙。此时两边各占多少？再释放一个位置呢？</p><details><summary>查看推导与自查</summary><p>乙刚来时没有空位，甲仍占十二。甲完成三项后，甲九、乙三，乙尚低于四个位置的保障。若接下来仍是甲释放一个且继续优先补到保障，变成甲八、乙四。</p><p>若下一项来自乙自己的已完成工作，它可能只是在原有位置上换一项，仍是九比三。题中若没说谁完成，必须分情况。实际还要看需求和队列配置，保障份额不会追溯性地让正在执行的进程瞬间挪走。</p></details></article>
+<article class="problem" id="task-08-6"><h3>6. 报表慢在读、排队还是写</h3><p>新方案把三次独立作业改成一张执行图。旧方案两个作业交界处分别产生 8 GiB、5 GiB 中间文件，每份写一次再读一次。现假定这两次文件交接全部省掉了，应用总耗时却只从 50 分钟降到 46 分钟。有什么证据值得继续收集？</p><details><summary>查看推导与自查</summary><p>省掉的逻辑文件交接量是 2 × (8 + 5) = 26 GiB。这里没有给出副本、压缩、缓存或实际链路信息，不能据此算出真实网络节约量。总耗时减少 4 分钟，相对原来是 8%。</p><p>把提交到 AM 开始、申请到容器启动、实际读写、最慢分区完成分别标时间。若大部分时间在队列里，优先查看资源分配。若一个任务拖很久，检查键分布和该节点的 I/O。执行图优化了特定的中间交接，仍需用观测定位剩余时间。</p></details></article>
+
+</section>
+<section id="references"><h2><span>11</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 8 章，印刷页 157–168。</p>进一步核对 <a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html">QJM 与主备切换</a>、<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/Federation.html">HDFS 联邦</a>、<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-yarn/hadoop-yarn-site/ResourceManagerHA.html">RM 高可用</a>和<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-yarn/hadoop-yarn-site/YarnCommands.html">命令行参数</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。用 YARN 视频理解管理与调度。HDFS 联邦和主备请对照课件。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1bJ4m1G7Jr/?p=1&amp;t=0">P1　00:00</a></td><td>为什么需要资源管理</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bJ4m1G7Jr/?p=2&amp;t=102">P2　01:42</a></td><td>在集群上安排应用</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bJ4m1G7Jr/?p=3&amp;t=36">P3　00:36</a></td><td>资源管理器的主备关系</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bJ4m1G7Jr/?p=4&amp;t=8">P4　00:08</a></td><td>先来先服务、容量与公平</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1bJ4m1G7Jr/?p=5&amp;t=33">P5　00:33</a></td><td>从作业状态排查进度</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1TS411A75R/?p=4&amp;t=122">P4　02:02</a></td><td>提交作业与观察运行</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://hadoop.apache.org/docs/stable/hadoop-yarn/hadoop-yarn-site/YARN.html">YARN 架构</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="07.html"><small>上一章</small>MapReduce 批处理</a><a href="09.html"><small>下一章</small>数据仓库 Hive 与 Impala →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html" aria-current="page"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="08.js?v=2"></script>
+</body></html>

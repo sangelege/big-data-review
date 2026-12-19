@@ -1,0 +1,13 @@
+
+#ns-proof .ns-halves{display:grid;grid-template-columns:1fr 1fr;line-height:1.6;text-align:center}
+#ns-proof .ns-halves div{padding:.55em .3em;background:#f0f4f1;display:grid;align-content:start;gap:.25em}
+#ns-proof .ns-halves div:last-child{border-left:2px dashed #aa633c}
+#ns-proof .ns-halves b{color:var(--tone)}
+#ns-proof .ns-halves small{color:var(--muted)}
+#ns-proof .ns-line{text-align:center;color:var(--warm);font-size:.91em}
+#ns-quorum .actions,#ns-session .actions,#ns-race .actions{margin:.6em 0}
+#ns-quorum [data-ns-machines] button{padding:.3em .66em;min-height:40px}
+#ns-quorum [data-ns-machines] [aria-pressed=true]{text-decoration:line-through;color:#984122;background:#f6ede5}
+#ns-quorum [data-ns-summary],#ns-session [data-ns-trace]{font-size:.91em;line-height:1.7}
+
+@page{@bottom-center{content:"05　 /　 " counter(page)} @top-right{content:"第 5 章　NoSQL 数据库"}}

@@ -1,0 +1,43 @@
+
+#wordsTwo .wordrow{display:flex;justify-content:center;gap:6px;font:17px var(--mono);margin:.5em 0}
+#wordsTwo .wordrow i{font-style:normal;display:inline-block;padding:.4em;border-bottom:2px solid var(--line)}
+#wordsTwo .wordrow i.act{background:#dcf0e7;color:var(--tone);border-color:var(--tone)}
+#wordsTwo .tallyTwo{display:flex;gap:18px;justify-content:center;margin-top:1em;flex-wrap:wrap}
+#wordsTwo .tallyTwo span{text-align:center;font:15px/2 var(--mono)}
+#wordsTwo .tallyTwo i{display:inline-block;background:var(--tone);height:21px;width:5px;margin:0 3px}
+#wordsTwo .tallyTwo b{display:block;font-size:15px}
+#placeTwo .frame2{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin:1.5em auto;max-width:570px;font-size:.92em}
+#placeTwo .frame2 div{grid-column:1/-1;margin:auto;text-align:center;border-block:1px solid var(--line);width:100%;padding:.5em}
+#placeTwo .frame2 b,#bootTwo .unit2{padding:.6em .25em;border:1px solid #b5c5c0;color:#576462;font-weight:500;line-height:1.65;text-align:center;border-radius:3px}
+#placeTwo .frame2 b.live,#bootTwo .unit2.live{color:var(--tone);background:#e3f1eb;border-color:#569184}
+#placeTwo .frame2 em{font-style:normal;color:var(--tone)}
+#bootTwo .row2{display:grid;grid-template-columns:repeat(3,1fr);align-items:stretch;gap:10px;font-size:15px}
+#bootTwo .disk2{font-size:15px;border-bottom:3px double #789b96;text-align:center;margin:.7em 0;padding:.6em}
+#bootTwo .unit2{overflow-wrap:anywhere}
+#twoSet{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:1em 0}
+#twoSet label{font-size:15px;display:grid;gap:5px;min-width:0}
+#twoSet select{width:100%;padding:6px;font:14px var(--mono)}
+#twoEvidence{display:flex;gap:6px;flex-wrap:wrap}
+#twoLog{font-size:14px;min-height:7.6em;white-space:pre-wrap}
+#twoVerdict{color:var(--tone);min-height:3.5em}
+#timeTwo label{display:flex;align-items:center;gap:14px;font-size:15px;max-width:618px;margin:auto}
+#timeTwo output{min-width:45px}
+#twoPlot{max-width:618px;margin:1em auto}
+#twoPlot .bar2{display:flex;height:26px;background:#ecefec}
+#twoPlot .bar2 i:nth-child(1){background:#2c5e94}
+#twoPlot .bar2 i:nth-child(2){background:#08685c}
+#twoPlot .bar2 i:nth-child(3){background:#b97039}
+#twoPlot p,#twoPlot small{font-size:14px;margin:.35em 0}
+@media(max-width:650px){
+ #twoSet{grid-template-columns:1fr}
+ #twoSet label{grid-template-columns:7.2em minmax(0,1fr);align-items:center}
+ #twoSet select{font-size:13px}
+ #bootTwo .row2{gap:3px;font-size:13px}
+ #timeTwo label{gap:5px;font-size:14px}
+ #caseTwo button{flex:1;padding:.35em}
+ #placeTwo .frame2{gap:4px;font-size:14px}
+ #twoEvidence{display:grid;grid-template-columns:1fr 1fr}
+ #twoEvidence button{padding-inline:.25em}
+}
+
+@page{@bottom-center{content:"02　 /　 " counter(page)} @top-right{content:"第 2 章　Hadoop 架构与部署"}}

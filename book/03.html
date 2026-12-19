@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="老师录了一节课，视频有 300 MiB。实验室有六台电脑，每台只剩 200 MiB 空间。怎样让它们合起来存下这节课，让同学点开时依然只看见一个文件？">
+<title>分布式文件系统 HDFS · 一份录屏，六台电脑 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="03.css?v=2">
+</head>
+<body data-chapter="3" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 3 章　分布式文件系统 HDFS</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 3 章　分布式文件系统</a>
+<a href="#blocks"><i>01</i><span>一份文件怎么切</span></a>
+<a href="#lookup"><i>02</i><span>谁记得块在哪里</span></a>
+<a href="#copies"><i>03</i><span>一台机器坏了怎么办</span></a>
+<a href="#read" class="exam"><i>04</i><span>跨块读取</span></a>
+<a href="#write" class="exam"><i>05</i><span>写入与确认</span></a>
+<a href="#recovery"><i>06</i><span>重启后怎么找回文件</span></a>
+<a href="#shell" class="exam"><i>07</i><span>用命令验证读写</span></a>
+<a href="#program" class="exam"><i>08</i><span>用 Java 合并文件</span></a>
+<a href="#incident"><i>09</i><span>同一处停顿，三次值班</span></a>
+<a href="#practice"><i>10</i><span>独立练习</span></a>
+<a href="#references"><i>11</i><span>教材与视频索引</span></a>
+<div class="note-index"><span class="dot"></span> 课件明确标注的重点<br><a class="practiceLink" href="../classic.html#focus/group3">做本章专项题 →</a></div></nav>
+<main id="start">
+<article>
+<div class="opening">
+
+<p class="overline">第 3 章　/　分布式文件系统 HDFS</p><h1>一份录屏，六台电脑</h1>
+<p class="lead">老师录了一节课，视频有 300 MiB。实验室有六台电脑，每台只剩 200 MiB 空间。怎样让它们合起来存下这节课，让同学点开时依然只看见一个文件？</p>
+</div>
+<section id="blocks">
+<h2><span>01</span>一份文件怎么切</h2>
+<p>如果你用过下载工具，大概见过“磁盘空间不足”。我们先自己试一个办法。把文件从头到尾切成三段，每段最多 128 MiB，分别放到三台电脑上。下次按原来的顺序接起来，就能还原文件。</p>
+<figure class="plate" id="cutFig">
+<div class="diagram" id="cutImage"></div>
+<div class="interactive">
+<div class="cut-row"><label for="amount">文件大小　<output for="amount" id="sz"></output></label><input id="amount" max="384" min="0" step="1" type="range" value="300"/><button class="quiet" id="cutReset">复原</button></div>
+<div class="snap"><span>试试边界</span><button data-size="127">127</button><button data-size="128">128</button><button data-size="129">129 MiB</button></div>
+</div>
+<p aria-live="polite" class="response" id="calc"></p>
+<figcaption>图 1　每块最多放 128 MiB。上面是文件偏移，下面是各台电脑上保存的实际内容。暂时只存一份。</figcaption>
+</figure>
+<p>把文件大小从 128 MiB 增到 129 MiB。多出来的 1 MiB 已经放不进第一块，必须另开一块。第二块只写进 1 MiB 的内容。<strong>块大小给出上限，尾块按实际长度计算。</strong></p>
+<p>回到录屏。第一块拿走 128，余下 172。第二块再拿走 128，余下 44。因此需要三块，第三块的长度是 44 MiB。你可以把这个过程压缩成一个式子。</p>
+<div class="equation"><b>块数 = ⌈文件长度 ÷ 块大小⌉</b><span>⌈300 ÷ 128⌉ = ⌈2.34375⌉ = 3</span></div>
+<p>两端上翘的括号表示<strong>向上取整</strong>。只要还有剩余字节就要多开一块，恰好整除就不加。对于已关闭的普通空文件，长度为零，块数也为零，目录中仍有这个文件的名字。</p>
+<aside class="margin"><b>单位与题设</b>1 MiB = 1,048,576 字节。第四版教材第 52 页和 Hadoop 3.3.6 常用配置对应 128 MiB，课件第 8 页用 64 MB 讲解。这里用 MiB 明确二进制单位。块大小可配置，做题先读给定值。</aside>
+<details class="check"><summary>先算一遍。如果每块上限改成 64 MiB，录屏会分成几块？</summary><p>前四块一共装下 256 MiB，还剩 44 MiB，因此是 5 块。改了块大小，文件总长度依然为 300 MiB。对同样的数据，块变小后需要记录的位置会更多。</p></details>
+<h3>切开以后，麻烦才刚开始</h3>
+<p>想象你把第一段发到甲电脑，第二段发到乙电脑，第三段发到丙电脑。下周乙电脑清理磁盘，第二段被移到了别处。所有同学都得收到一份新地址吗？如果你只想看后半段，又该从哪台机器开始读？</p>
+<p>我们希望任何人只要打开 <code>/lab/lecture.mp4</code>，就能像打开本地文件那样取到内容。让一组通过网络连接的机器协作，对外提供一套统一的文件和目录，这就是<strong>分布式文件系统</strong>。Hadoop 的实现叫 HDFS，全称是 Hadoop Distributed File System。</p>
+<p>机房里摆放服务器的架子叫机架。假如把每段都存三份，能扛住一整个机架断电吗？先记下你的猜想。读到章末，你可以<a href="#designTitle">亲手放这九份数据</a>，让这本书找出能让你的方案失效的故障。</p>
+<h3>为什么把块定得这么大</h3>
+<p>设想每换一块都花 10 毫秒准备，传输速度是每秒 100 MiB。读 1 MiB 也只要 10 毫秒，准备就花掉一半时间。连续读 128 MiB 约需 1,280 毫秒，准备时间占比降到约 0.78%。这是为了说明数量关系的假设，实际开销还受网络、读缓存和磁盘影响。</p>
+<p>大块让连续读写更容易获得高<strong>吞吐量</strong>，也就是单位时间能搬运更多数据。块太大时，一个文件能拆出的独立工作单元又会减少。HDFS 偏向大文件、顺序读取和单写者写入，支持追加，通常不适合频繁改动文件中间的几个字节。要在几毫秒内查一条小记录，数据库通常更合适。</p>
+</section>
+<section id="lookup">
+<h2><span>02</span>谁记得块在哪里</h2>
+<p>先写下一个只有 11 个字节的小文件 <code>ABCDEFGHIJK</code>。假设块上限为 4 个字节，分配到的块编号依次为 7、3、9。编号只是标签，块 7 完全可以排在块 3 前面。</p>
+<figure class="mini-figure">
+<table class="simple"><thead><tr><th>文件内的次序</th><th>块的编号</th><th>内容</th><th>所在机器</th></tr></thead>
+<tbody><tr><td>第一段</td><td>7</td><td><code>ABCD</code></td><td>甲</td></tr><tr><td>第二段</td><td>3</td><td><code>EFGH</code></td><td>乙</td></tr><tr><td>第三段</td><td>9</td><td><code>IJK</code></td><td>丙</td></tr></tbody></table>
+<figcaption>表 1　如果按编号从小到大拼，开头会变成 EFGH。文件中各块的原始次序必须单独保存。</figcaption>
+</figure>
+<p>这张表其实回答了两类问题。一个是“文件由哪些块按什么次序组成”，另一个是“现在到哪台机器取每个块”。把块 3 从乙移到丁，后一项变了，前一项不变。把文件改名，两者又都可以不变。</p>
+<p>在 HDFS 里，程序打开的路径、目录、文件长度、权限和块的次序等信息叫作<strong>元数据</strong>。所有目录和文件共同构成一棵树，这棵树叫作<strong>命名空间</strong>。我们给这套系统中的三个角色取好名字。</p>
+<dl class="definitions">
+<dt>客户端<br/><small>Client</small></dt><dd>运行读写代码的那一方。例如同学用来下载视频的程序。它负责询问位置、选择副本和拼接字节，播放器不用知道拆块细节。</dd>
+<dt>名称节点<br/><small>NameNode</small></dt><dd>管理目录、文件和块的关系，并在内存里维护块的可用位置。下文简称 NN。它给客户端指路。</dd>
+<dt>数据节点<br/><small>DataNode</small></dt><dd>把具体的块放在本机磁盘上，处理读写请求。下文简称 DN，图里的 A 到 F 都是数据节点。</dd>
+</dl>
+<p>回到录屏，分别沿图中两种线读一遍。第一趟为了解决“去哪里”，第二趟为了解决“拿到什么”。</p>
+<figure class="plate">
+<div class="diagram" id="routeImage"></div>
+<div class="interactive choicebar" id="road"><button aria-pressed="true" data-road="0">先问地址</button><button aria-pressed="false" data-road="1">再取字节</button></div>
+<p aria-live="polite" class="response" id="roadNote"></p>
+<figcaption>图 2　虚线传控制信息，实线传文件内容。两种线都经过网络，传送的东西不同。</figcaption>
+</figure>
+<p>为什么不直接让名称节点把所有文件发出来？假设有 100 位同学同时下载，每人每秒要 10 MiB。如果所有字节都经由同一台机器，仅转发就要每秒 1,000 MiB。让客户端拿到地址后直连各数据节点，就能分散这部分流量。</p>
+<p>你还可以从反面理解。若保存十万个 1 KiB 文件，内容总共不到 100 MiB，但每个文件都需要自己的名字和块记录。合为一个文件，在当前块大小下只需一条文件记录和一个块。<strong>海量小文件带来的压力，常常先出现在管理这些信息的内存和请求上。</strong></p>
+<details class="check"><summary>把录屏从 /lab 移到 /archive，要把 300 MiB 全部传一遍吗？</summary><p>若是同一个 HDFS 命名空间内普通目录之间的重命名，通常只更新目录关系。文件仍然指向原来的块。跨文件系统复制则需要实际读写数据。</p></details>
+</section>
+<section id="copies">
+<h2><span>03</span>一台机器坏了怎么办</h2>
+<p>现在每一块都只有一个去处。只要存放第二块的机器掉线，文件就缺了从 128 MiB 到 256 MiB 之前的那一段。即使第一、三块都完好，仍然无法取回完整视频。</p>
+<p>一个直接的办法是把<strong>每一块</strong>复制到不同的机器。每份内容相同的拷贝叫作<strong>副本</strong>。副本因子为 3，表示每块目标是三份，已经包含最初那一份。给录屏的三块依次起名为块 1、块 2 和块 3。</p>
+<div class="equation"><b>3 个逻辑块 × 3 份 = 9 个块实例</b><span>(128 + 128 + 44) × 3 = 900 MiB</span></div>
+<p>第二行只计算有效数据，不计校验信息、元数据和磁盘分配开销。若写成 9 × 128，就把每个尾块都算满了。</p>
+<h3>先别急着数还剩几台机器</h3>
+<p>下图给出了六台电脑的一种放法。第一块在 A、D、E，第二块在 B、C、F，第三块在 C、D、E。每台存的都不超过 200 MiB。先让 A 停机，再让 D、E 也停机。剩下三台机器明明还存着四份数据，为什么读不完整？</p>
+<figure class="plate" id="rack">
+<div id="rackMap"></div>
+<div class="interactive actions"><button data-case="one">只停 A</button><button data-case="rack">断开左机架</button><button data-case="lose">停 A、D、E</button><button class="quiet" data-case="all">全部恢复</button></div>
+<div class="counts" id="counts"></div><p aria-live="polite" class="response" id="copyNote"></p>
+<figcaption>图 3　<span class="print-hide">点任意机器模拟离线或恢复。</span><span class="onpaper">用笔划去离线的机器。</span>这里只检查当前副本的可达性，暂不启动后台补副本。</figcaption>
+</figure>
+<p>当 A、D、E 都离线，第二块还有三份，第三块还剩一份，第一块却一份都取不到。判断文件此刻能否完整读回，要对每一个逻辑块检查，<strong>只要有一个块没有可读副本，就不能完整读取。</strong>这里假定目录服务工作正常。暂时离线的机器仍可能重新上线，所以“暂时读不到”也不能直接推出“永久丢失”。</p>
+<h3>为什么还要看机器摆在哪一架</h3>
+<p>机房里，多台服务器会装在同一个机架上，共用交换机或电源。一台交换机故障，整架服务器都可能失联。在图 3 里断开左机架，观察右边三台能不能凑出完整文件。把三份副本放在三台机器上，只保证了它们没有挤在同一台机器里。</p>
+<aside class="margin"><b>课件与实际配置如何区分</b>校内课件第 26 页按“第一份在本架、第二份跨架、第三份回第一架”举例，可写成 A、D、B。第四版教材第 57～58 页的编号步骤及 Apache Hadoop 3.3.6 常见三副本策略，在写入者位于合适的 A 节点时，可写成 A、D、E。后一种放法把后两份放在同一远端机架的不同节点，数据流水线只需跨架一次。这里列的是选择副本位置的顺序，建管道时还可以按距离排序。答题时先写清采用哪套条件。</aside>
+<h3>机器失联、文件损坏、文件被删除</h3>
+<p>三种情况都可能表现为“读不到”，处理办法各不相同。</p>
+<ul>
+<li><strong>机器失联。</strong>数据节点定期发出心跳表示自己还活着。超过判定期限仍失联，名称节点会把它视为不可用。若健康副本不足且有合适的目标节点，名称节点安排从健康副本补建，数据由数据节点之间传输。</li>
+<li><strong>一份内容损坏。</strong>数据读回时可以用校验信息发现异常。客户端换读同一逻辑块的另一份健康副本，并报告坏副本。跳过这一块会使文件出现缺口。</li>
+<li><strong>误删文件。</strong>删除操作会改变目录中对整份文件的引用，系统之后可以回收相应副本。若要找回历史版本，还要依靠预先配置的快照、回收站策略或独立备份。</li>
+</ul>
+<p><strong>分块解决怎样分散存放，副本提高故障时的可用性，历史备份负责找回过去的状态。</strong></p>
+</section>
+<section id="read">
+<h2><span>04</span>跨块读取</h2><p class="flag">课件 3.6　熟练掌握</p>
+<p>把播放进度条拖到视频中间，播放器不必从头下载。假设它算出了下一次需要的范围，要求从文件开头跳过 120 MiB，接着读 20 MiB。读到一半，恰好有一台电脑断线。播放器会看到重复的画面吗？</p>
+<h3>先把“从哪里读”说准确</h3>
+<p>在纸上写下五个字母 <code>ABCDE</code>，每个字母恰好占一个字节。把笔尖放在 A 前面，这是位置 0。向右跨过 A，笔尖到了位置 1。因此，<strong>偏移量</strong>指从开头已经跳过的长度。字母 B 是第二个字节，它的偏移量却是 1。</p>
+<figure class="byte-example">
+<div aria-label="五个字节，偏移一至四之间为 B C D" class="ruler"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span></div>
+<figcaption>图 4a　区间 [1, 4) 从位置 1 开始，读到位置 4 就停笔，取到 B、C、D，共 4 − 1 = 3 字节。</figcaption>
+</figure>
+<p>同样，视频要读的区间可以写成 <code>[120, 140)</code>，以下数字都以 MiB 为单位。把笔从 120 移到 140，途中会跨过块边界 128。第一块只剩 <strong>128 − 120 = 8</strong> 可以读，还需要从第二块取 <strong>140 − 128 = 12</strong>。第三块完全用不上。</p>
+<h3>把一次读取展开来看</h3>
+<p>客户端调用文件系统的 <code>open</code>，得到一个可以从中读取字节的对象，叫作<strong>输入流</strong>。在 HDFS 中，客户端通过名称节点查到所需块的位置，往往能一次得到多个块的候选位置。<code>seek</code> 把读指针移动到指定偏移，接下来的 <code>read</code> 才把字节交给应用。</p><p>注意单位。图里为了方便用 MiB，Java 里的 <code>seek</code> 按字节定位。跳过 120 MiB 应写成 <code>in.seek(120L * 1024 * 1024)</code>。只写 <code>seek(120)</code>，就只跳过了 120 个字节。要取满后面的 20 MiB，可能还得调用多次 <code>read</code>。</p>
+<p>沿用图 3 中的机器。假定客户端优先选 A 读第一块，选 B 读第二块。先走通一次正常读取，再让 B 在交付 4 MiB 后断线。观察两次结束时，上方读到的范围有没有变化。</p>
+<div class="printcase"><table class="simple"><thead><tr><th>读指针</th><th>来自</th><th>交付范围</th><th>还差</th></tr></thead><tbody><tr><td>120 → 128</td><td>A</td><td>[120, 128)</td><td>12 MiB</td></tr><tr><td>128 → 132</td><td>B 后断线</td><td>[128, 132)</td><td>8 MiB</td></tr><tr><td>132 → 140</td><td>C</td><td>[132, 140)</td><td>0 MiB</td></tr></tbody></table></div><figure class="plate player" id="reader">
+<div class="choicebar interactive"><button aria-pressed="true" data-mode="0">正常读取</button><button aria-pressed="false" data-mode="1">B 中途断线</button></div>
+<div class="diagram board"></div>
+<div aria-live="polite" class="scriptline"></div>
+<div class="controls interactive"></div>
+<figcaption>图 4b　上方放大需要的 20 MiB，下方画出通信方向。为方便跟踪，只显示这次选用的节点，各动画独立重置场景。</figcaption>
+</figure>
+<p>客户端通常优先选择网络拓扑上较近、可用的副本。例如本机有可用副本，往往可以避免跨机器取数据。同机架的副本通常比跨机架的更近。读完一块，客户端可以直接用已缓存的下一块位置，必要时再向名称节点查询。</p>
+<h3>断线时，为什么要同时记住两个位置</h3>
+<p>从应用的角度看，已经收到 A 的 8 和 B 的 4，一共 12。文件中的下一处位置是 <strong>120 + 12 = 132</strong>。从机器 C 的角度看，自己保管的是第二块，它从 128 开始。下一处要读的字节在这块内部的位置是 <strong>132 − 128 = 4</strong>。</p>
+<div class="equation"><b>块内偏移 = 文件偏移 − 当前块的起点</b><span>交给应用的三段相接　[120, 128)　[128, 132)　[132, 140)</span></div>
+<p>如果客户端切到 C 后从块头重新向应用交付，开头的 4 MiB 就会出现两次。若直接跳到下一块，视频中间又会少掉一段。底层为了校验，可以额外读取对齐所需的字节。这里追踪的是<strong>应用实际拿到的连续内容</strong>。</p>
+<p>读完所需的 20 MiB 后，程序关闭输入流，释放这次读取使用的资源。读到这里，可以把一长串调用缩成一句话复述给别人听。</p>
+<blockquote>客户端向名称节点查询块与候选位置，按文件顺序从合适的数据节点读回并校验字节。遇到故障就切换同一块的副本，从下一处尚未交付的位置继续，读完关闭输入流。</blockquote>
+<details class="check"><summary>换个起点。从 256 MiB 开始读 50 MiB，要去找 B 吗？</summary><p>偏移 256 正好是第三块的起点。按图 3，可以选 C、D 或 E，B 没有这一块。文件到 300 就结束了，因此最多读到 44 MiB。普通流式读取可能分多次返回，继续读到文件末尾时 <code>read</code> 返回 −1。如果要求严格读满 50 MiB，Java 的 <code>readFully</code> 会抛出文件提前结束的异常。</p></details>
+</section>
+<section id="write">
+<h2><span>05</span>写入与确认</h2><p class="flag">课件 3.6　熟练掌握</p>
+<p>现在倒回录制结束的那一刻。文件还在老师自己的电脑上，HDFS 里还没有这条路径。他要上传这份录屏。如果让客户端把相同的 128 MiB 分别发给 A、D、E，光第一块，老师的电脑就得发出 384 MiB。能让它只发一遍吗？</p>
+<p>可以让 A 收到后转给 D，D 再传给 E。这样老师的电脑只向 A 发送一份。三个数据节点各接收一份，系统依然需要为三份内容提供存储空间。我们改变了谁负责转发。这条前后相接的传输路径叫<strong>写入管道</strong>。</p>
+<h3>如果 A 必须收完一整块才能转发</h3>
+<p>假设每条链路都能每秒传 32 MiB，忽略其他开销。传完一整块需要 4 秒。三段链路轮流传，E 得等到第 12 秒才收完。第一秒钟 A 在接收，D 和 E 却都在等。</p>
+<p>把一块再分成四个等大的小包。第一秒客户端把包 1 交给 A。第二秒 A 可以向 D 转发包 1，同时客户端向 A 发送包 2。如果链路可以并行，进度会变成下面这样。用手沿着“包 1”斜着看一遍，再从左向右读第 3 秒这一行。</p>
+<figure class="mini-figure">
+<table class="simple timegrid"><thead><tr><th>时间</th><th>客户端 → A</th><th>A → D</th><th>D → E</th></tr></thead>
+<tbody><tr><td>第 1 秒</td><td>包 1</td><td>—</td><td>—</td></tr>
+<tr><td>第 2 秒</td><td>包 2</td><td>包 1</td><td>—</td></tr>
+<tr><td>第 3 秒</td><td>包 3</td><td>包 2</td><td>包 1</td></tr>
+<tr><td>第 4 秒</td><td>包 4</td><td>包 3</td><td>包 2</td></tr>
+<tr><td>第 5 秒</td><td>—</td><td>包 4</td><td>包 3</td></tr>
+<tr><td>第 6 秒</td><td>—</td><td>—</td><td>包 4</td></tr></tbody></table>
+<figcaption>表 2　流水线把理想传输时间从 12 秒降到 6 秒。为便于心算，这里人为取了 32 MiB 的包，省去校验、排队和确认开销。</figcaption>
+</figure>
+<p>到这里要分清三个尺度。<strong>文件</strong>是用户打开的对象。<strong>块</strong>是存储和复制的单位。<strong>数据包</strong>（Packet）是管道中一小段一小段传送和确认的单位。真实的包比上面用于手算的包小得多。</p>
+<h3>为什么已经发走的包还要留着</h3>
+<p>老师的程序先发出 <code>create</code> 请求。名称节点检查路径、权限和是否允许创建，登记一个正在写入的文件。客户端拿到<strong>输出流</strong>，程序可以向它调用 <code>write</code>。写入所需的第一个块由客户端向名称节点申请，取得目标节点列表，再建立管道。</p>
+<p>把客户端想成有两张清单。一张是<strong>待发送队列</strong>，里面的包正排队出发。另一张是<strong>等待确认队列</strong>，里面的包已经发出，但还不能丢。数据节点沿相反方向传回处理结果，叫作<strong>确认</strong>（ACK）。客户端核对包号和各节点的成功状态，才把对应的包从等待队列移除。</p>
+<p>现在放下四包的心算模型。仍看第一块，这次它分成许多更小的包。我们只跟踪其中的第 5 包。为便于观察，假设前四个都已经确认，暂时不让更多包入队。等 E 收到包 5 时先停一下，猜一猜客户端能否马上把它丢掉。</p>
+<div class="printcase"><table class="simple"><thead><tr><th>阶段</th><th>路径</th><th>包 5 的状态</th></tr></thead><tbody><tr><td>传送</td><td>客户端 → A → D → E</td><td>仍在等待确认</td></tr><tr><td>正常确认</td><td>E → D → A → 客户端</td><td>核对成功，移出队列</td></tr><tr><td>若 D 在确认前掉线</td><td>例中重建为客户端 → A → E</td><td>重新排队，在原位置重试</td></tr></tbody></table></div><figure class="plate player" id="writer">
+<div class="choicebar interactive"><button aria-pressed="true" data-mode="0">正常写入</button><button aria-pressed="false" data-mode="1">D 在确认前掉线</button></div>
+<div class="diagram board"></div><div aria-live="polite" class="scriptline"></div>
+<div class="controls interactive"></div>
+<figcaption>图 5　实线向右传包，向左回传确认。故障分支假设当前策略允许暂时用 A、E 两台继续写入，省略恢复握手。</figcaption>
+</figure>
+<p>E 回给 D 的消息只能说明末端处理的结果。D 要结合自己的处理结果回给 A，A 也要把自己的结果合进去。<strong>客户端收到对应包的完整成功确认，才知道整条当前管道都已成功处理该包。</strong>这里的成功指各节点按协议处理了数据。操作系统有时会先把数据暂存在内存里，稍后才真正写进磁盘。若应用要求立即把数据同步到存储设备，还要考虑 <code>hsync</code> 等操作的语义。</p>
+<h3>如果 D 恰好在确认传回前掉线</h3>
+<p>这时 E 可能已经收到了包 5，客户端却没有收到完整确认。它能肯定的是包 4 已成功，包 5 的状态还不确定。客户端停下出错的管道，排除故障节点，协调恢复一致的写入进度，再把未确认的包放回待发送队列前端，优先重发。</p>
+<p>重发时沿用相应的数据位置。已经写过的一段不能再当作新内容接在尾部。是否立刻加入替代节点，取决于替换策略、可用节点和写入条件。若恢复条件不满足，写入也可能失败。图 5 选的是能继续写的一个分支。</p>
+<h3>写完包、写完块、关闭文件</h3>
+<p>第一块达到 128 MiB 后，客户端结束这一块并为下一块申请位置。第二块可以换成 B、C、F。第三块只需要再写 44 MiB。程序调用 <code>close</code> 时，客户端把仍在缓冲的尾部数据发出，等齐必要的确认，再向名称节点请求完成文件。满足完成条件后，关闭才算成功返回。缺少的目标副本可以按策略在后台补齐。</p>
+<blockquote>正常写入可以画成三条线。客户端向名称节点创建文件、申请块。数据包沿客户端 → A → D → E 传递，确认沿 E → D → A → 客户端返回。所有块处理完，客户端再向名称节点请求完成文件。</blockquote>
+<details class="check"><summary>合上图。为什么不能只画“客户端 → 名称节点 → 三台数据节点”？</summary><p>这张图把名称节点画成了文件内容的中转站，还漏掉了数据节点之间的转发与反向确认。把名称节点画在上方，只连创建、申请、返回位置和完成请求。另起一行画客户端和三个数据节点，给每条边分别标上数据和确认的方向。</p></details>
+</section>
+<section id="recovery">
+<h2><span>06</span>重启后怎么找回文件</h2>
+<p>老师把 <code>/lab/lecture.mp4</code> 改名为 <code>/lab/review.mp4</code>，屏幕上已经显示改名成功。紧接着，运行名称节点的电脑突然断电。六台数据节点都在工作，名称节点的磁盘也完好，只有内存中的记录消失了。</p>
+<p>重新开机后，哪条记录能证明老师改过文件名？哪条记录能告诉我们，第二块现在到哪里取？</p>
+<h3>先找回文件名和块的顺序</h3>
+<p>假如每次改一个文件名，都要把整个集群的目录重新写一遍，文件越多，一次改名的代价就越大。HDFS 把这件事分成两部分。</p>
+<p><strong>镜像（FsImage）</strong>记录某个时刻的目录树、文件属性和每个文件的块序列。<strong>编辑日志（Edits）</strong>按先后顺序记下创建、改名、删除等操作。系统定期把已有镜像和一段日志合并，生成新的镜像，称为建立<strong>检查点</strong>。下次启动时，已经合进镜像的操作就不必再执行一遍。</p>
+<p>把这次断电前发生的事放在一条时间线上。</p>
+<ol class="rec-time">
+<li><b>T1</b><span>名称节点切换到新日志。以这一刻为界做检查点，镜像里还是 <code>lecture.mp4</code>，依次指向块 1、2、3。</span></li>
+<li><b>T2</b><span>老师改了名。新日志记下把 <code>lecture.mp4</code> 改成 <code>review.mp4</code> 的操作。三块视频都留在原处。</span></li>
+<li><b>T3</b><span>检查点做完，新镜像写回。它记录的是 T1 的状态。随后发生断电。</span></li>
+</ol>
+<p>为什么 T3 才写好的镜像，里面还留着旧名字？因为合并开始时就划定了截止位置。T2 的改名保存在新日志里。重启时，名称节点先载入镜像，再按顺序把截止位置之后的操作在内存里执行一遍，这叫作<strong>重放日志</strong>。执行到改名那一条，新名字就回来了。</p>
+<h3>再找出每一块的下落</h3>
+<p>上次关机前，块 1 在 A、D、E。假如 A 的硬盘已经换过，照抄昨天的地址会把同学带到一块空硬盘前。名称节点需要各台机器重新报出自己持有的块。</p>
+<p>一台机器发来<strong>心跳</strong>，说明它还在响应。它发来<strong>块报告</strong>，列出自己保存的块号，名称节点才能据此更新位置。比如 C 报告“我有块 2 和块 3”，名称节点就把 C 同时填进这两个块的候选名单。</p>
+<p>沿用图 3 的放法，假设六台机器的内容都完好。试着恢复名称节点的记忆。先让 A、D、E 上报，再从头试一次。你能只用两台机器的报告就找齐三块吗？</p>
+<figure class="plate" id="rec-board">
+<div class="interactive rec-live" hidden="">
+<div class="rec-title"><strong>名称节点的内存</strong><span data-rec-phase=""></span></div>
+<dl class="rec-memory">
+<dt>文件路径</dt><dd><code data-rec-path=""></code></dd>
+<dt>块的顺序</dt><dd>1 → 2 → 3</dd>
+<dt>收到心跳</dt><dd data-rec-alive=""></dd>
+</dl>
+<table aria-label="各块已知的副本位置" class="simple rec-location">
+<thead><tr><th scope="col">块 1</th><th scope="col">块 2</th><th scope="col">块 3</th></tr></thead>
+<tbody><tr><td data-rec-locations=""></td><td data-rec-locations=""></td><td data-rec-locations=""></td></tr></tbody>
+</table>
+<div class="rec-choose" hidden="">
+<p>点机器接收块报告，再点可撤回这次选择。</p>
+<div aria-label="选择发来块报告的数据节点" class="rec-nodes" role="group">
+<button aria-pressed="false" data-rec-node="A" type="button">A</button>
+<button aria-pressed="false" data-rec-node="B" type="button">B</button>
+<button aria-pressed="false" data-rec-node="C" type="button">C</button>
+<button aria-pressed="false" data-rec-node="D" type="button">D</button>
+<button aria-pressed="false" data-rec-node="E" type="button">E</button>
+<button aria-pressed="false" data-rec-node="F" type="button">F</button>
+</div>
+</div>
+<div class="rec-actions"><button data-rec-step="" type="button"></button><button class="quiet" data-rec-reset="" type="button">重来</button></div>
+<p aria-atomic="true" class="response" data-rec-status="" role="status"></p>
+</div>
+<table aria-label="录屏改名后名称节点的恢复过程" class="simple rec-static">
+<thead><tr><th scope="col">收到的记录</th><th scope="col">名称节点由此知道什么</th></tr></thead>
+<tbody>
+<tr><td>T1 镜像</td><td>lecture.mp4 的块依次为 1、2、3。</td></tr>
+<tr><td>T2 日志</td><td>新名字是 review.mp4，块顺序不变。</td></tr>
+<tr><td>六台的心跳</td><td>六台都在响应，各块位置待查。</td></tr>
+<tr><td>A、D、E 的报告</td><td>块 1 在 A、D、E，块 3 在 D、E。块 2 的位置仍然未知。</td></tr>
+<tr><td>另试 A、C 两台</td><td>A 有块 1，C 有块 2 和块 3。每一块都有了去处。</td></tr>
+</tbody>
+</table>
+<figcaption>图 6　从旧文件名恢复到新文件名，再把各台机器报来的块号整理成每个块的位置表。为便于观察，图中把心跳和块报告分开演示。</figcaption>
+</figure>
+<p>A、D、E 一共报来五份副本，却没有一份属于块 2。单独选 A 和 C，A 提供开头，C 提供后两段，恰好覆盖整份文件。<strong>还没收到某块的报告，只能说位置暂时未知。</strong></p>
+<h3>能找到这三块，为什么还不能改名</h3>
+<p>假设刚收到 A 的报告就开始补副本，名称节点会以为块 1 缺了两份。等 D、E 报到，才发现原来三份都在。为避免这种误判，名称节点启动时会先进入<strong>安全模式</strong>，收集报告，暂缓补副本，也暂不接受改名等修改。</p>
+<p>名称节点要检查整个命名空间。假设最低要求为每块 1 份，目标是每块 3 份。A 和 C 报到后，录屏的三块都已达到最低要求，却各缺两份才达到目标。还要看<strong>全部文件中达到最低要求的块占多大比例</strong>。当这一比例达到设定的门槛，也满足等待时间等条件后，名称节点通常会自动退出安全模式，再安排补齐缺少的副本。</p>
+<h3>再添一台名称节点，能帮上什么忙</h3>
+<p><strong>想让重启时少读些日志。</strong>在前面这种单名称节点的配置下，可以请<strong>第二名称节点（SecondaryNameNode）</strong>定期帮忙做检查点。回看 T3，它交回的镜像还少了 T2 那次改名。它无法靠这份镜像直接接班，也不会自动接管客户端的请求。</p>
+<p><strong>想让同一个目录服务在故障后尽快恢复。</strong>高可用（HA）配置让主节点（Active）处理修改，备用节点（Standby）持续跟进同一份编辑日志，也接收块报告，并负责做检查点。切换时备用节点要赶上最新的已提交操作，还要隔离旧主节点，防止两边同时接受修改。这里不再另设第二名称节点。</p>
+<p><strong>想让更多目录装得下。</strong>联邦（Federation）可以让教学资料和科研资料各有一棵独立的目录树，各由自己的名称节点管理。每棵树对应一组独立管理的块，叫作<strong>块池</strong>。两组块可以存到同一批数据节点上。每棵树还可以分别配置高可用。</p>
+<details class="check"><summary>如果 T2 的新日志丢了，只剩 T3 写回的镜像和六份完整的块报告，能恢复出新文件名吗？</summary><p>不能。镜像只能说明 T1 时录屏叫 <code>lecture.mp4</code>。块报告可以找齐三段视频，却没有说老师后来把它改成了什么名字。要恢复 <code>review.mp4</code>，还需要那条改名记录，或包含这次修改的更新镜像。</p></details>
+</section>
+<section id="shell">
+<h2><span>07</span>用命令验证读写</h2>
+<p class="flag">课件 3.7　熟练掌握</p>
+<p>假设你在自己的电脑上写了一份 <code>a.txt</code>，里面只有 <code>ABCDEFGHIJK</code>。每个英文字母占 1 字节，末尾没有换行，共 11 字节。现在把它交给 HDFS 保管，再换个名字取回来。怎样确认拿到的内容和原来一样？</p>
+<p>先分清两个地方。本机的<strong>当前目录</strong>就是你打开终端后正在工作的文件夹，里面已有 <code>a.txt</code>。集群里的 HDFS 有自己的目录。在这次练习里，<code>hdfs dfs</code> 让客户端访问 HDFS，<code>/lab/input/a.txt</code> 从 HDFS 的根目录 <code>/</code> 一直指到文件。</p>
+<h3>先读懂每一行</h3>
+<p>命令里每一段用空格分开。遇到复制文件的命令，先找<strong>从哪里读</strong>，再找<strong>往哪里写</strong>。试着读出下面两次复制的方向。</p>
+<ol class="shell-steps">
+<li><strong>建目录</strong><code>hdfs dfs -mkdir -p /lab/input</code>
+<p><code>-p</code> 会把缺少的上级目录一起建好。即使 <code>/lab</code> 还不存在，也能一步建到 <code>input</code>。</p>
+</li>
+<li><strong>上传</strong><code>hdfs dfs -put a.txt /lab/input/</code>
+<p>从本机读 <code>a.txt</code>，写进 HDFS 的 <code>/lab/input/</code> 目录。目标只给了目录名，文件沿用原名。本机原件还在。</p>
+</li>
+<li><strong>列出目录</strong><code>hdfs dfs -ls /lab/input</code>
+<p>查找 <code>/lab/input/a.txt</code> 这一行，检查文件长度是否为 11 字节。副本数不会把这一列变成 33。</p>
+</li>
+<li><strong>读出内容</strong><code>hdfs dfs -cat /lab/input/a.txt</code>
+<p>把集群中的文件内容显示在终端上，应看到 <code>ABCDEFGHIJK</code>。此时本机目录里仍只有一个文件。</p>
+</li>
+<li><strong>下载</strong><code>hdfs dfs -get /lab/input/a.txt saved.txt</code>
+<p>这次先写 HDFS 的源路径，再写本机的新文件名。下载结束，集群里仍叫 <code>a.txt</code>，本机多了一个 <code>saved.txt</code>。</p>
+</li>
+<li><strong>核对本机文件</strong><code>cat saved.txt</code>
+<p>这是 Linux 的本机命令。读出取回的文件，逐字对照最初的 11 个字母。注意开头的 A 和末尾的 K。</p>
+</li>
+</ol>
+<div class="interactive shell-lab" hidden="">
+<div class="shell-head"><h3>动手试一遍</h3><button class="quiet" id="shell-reset" type="button">重置实验</button></div>
+<p>点一步填入命令，也可以自己改写。按回车或点“运行”。这里仅模拟文件变化，输出已简化，不会操作你的电脑或集群。</p>
+<div aria-label="选择一步填入命令" class="shell-picks" role="group"></div>
+<form autocomplete="off" id="shell-form">
+<label for="shell-line">输入命令</label>
+<div class="shell-entry">
+<textarea autocapitalize="off" autocorrect="off" enterkeyhint="go" id="shell-line" maxlength="160" rows="1" spellcheck="false"></textarea>
+<button type="submit">运行</button>
+</div>
+</form>
+<div aria-atomic="true" id="shell-feedback" role="status">
+<p id="shell-result"></p>
+<p id="shell-hint"></p>
+</div>
+<dl class="shell-state">
+<dt>本机</dt><dd id="shell-local"></dd>
+<dt>HDFS</dt><dd id="shell-remote"></dd>
+</dl>
+</div>
+<p class="margin">课件第 39–41 页还用了 <code>hadoop fs</code>。默认文件系统配置为 HDFS 时，这里用到的文件操作也可以用它来完成。遇到 <code>-copyFromLocal</code>，就按本机向集群上传来读。</p>
+<details class="check"><summary>再上传一次同名文件会怎样？能只靠文件长度判断内容吗？</summary>
+<p>保持原来的命令再上传，目标文件已存在，客户端会拒绝覆盖。先用 <code>-ls</code> 检查路径，再用 <code>-cat</code> 看内容。即使有两个文件都长 11 字节，末尾也可能一个是 K，另一个是 X。对这份短文本，逐字核对就能发现差别。</p>
+</details>
+<h3>在真机上怎样核实</h3>
+<p>在配置好 Hadoop 的实验环境里，浏览器打开管理员提供的名称节点 Web 页面，Hadoop 3.x 常用的 HTTP 端口是 9870。在 <span lang="en">Utilities → Browse the file system</span> 里进入 <code>/lab/input</code>，核对文件名和长度。这里浏览的是 HDFS 的目录树。</p>
+<p>再换一个问题。假设你想知道录屏的第二块究竟在哪几台机器，<code>-ls</code> 只看到文件级信息。用下面两行分别观察集群和一份文件。沿用第 6 节改名后的路径。</p>
+<pre><code>hdfs dfsadmin -report
+hdfs fsck /lab/review.mp4 -files -blocks -locations</code></pre>
+<p>第一行看集群的容量与节点状态，第二行把文件展开成块和位置。下文的故障实验会把这两类信息放在一起用。查看报告需要相应权限。</p>
+</section>
+<section id="program">
+<h2><span>08</span>用 Java 合并文件</h2><p class="flag">课件 3.7　熟练掌握</p>
+<p>老师想把每堂课的几段简短记录合在一起。还记得大量小文件给名称节点带来的压力吗？如果下游总要按顺序读完这些记录，可以把同一天的记录合成一份。合并前先确认业务允许这样做，因为以后想单独读其中一段，就得另外知道它的起点。</p>
+<h3>先用纸笔把规矩说清</h3>
+<p>刚才上传的文件叫 <code>a.txt</code>。现在 <code>/lab/input</code> 里多了三项。只取这一层的普通文件，排除名字以小写 <code>.abc</code> 结尾的项，按文件名升序排列。不加分隔符，把原始字节写到新文件 <code>/lab/merged.txt</code>。同名输出已经存在时要停止。</p>
+<figure class="mini-figure">
+<table class="simple"><thead><tr><th>名字</th><th>内容或类型</th><th>处理</th></tr></thead><tbody>
+<tr><td>c.txt</td><td><code>LM</code></td><td>第二个读</td></tr>
+<tr><td>old</td><td>子目录</td><td>跳过</td></tr>
+<tr><td>a.txt</td><td><code>ABCDEFGHIJK</code></td><td>第一个读</td></tr>
+<tr><td>b.abc</td><td><code>xx</code></td><td>跳过</td></tr></tbody></table>
+<figcaption>表 3　目录列出的顺序未必符合要求。此处每个字母占 1 字节，输入末尾都没有换行。</figcaption></figure>
+<p>输出应该恰好是 <code>ABCDEFGHIJKLM</code>，长度为 13 字节。如果只看扩展名，可能把目录当文件打开。如果省略排序，LM 可能跑到最前面。若输出也放在输入目录里，下次运行还可能把旧结果再次算进原料。</p>
+<h3>把命令翻译成 Java</h3>
+<p>前面敲一次 <code>-ls</code>，程序就替我们查一次目录。现在由自己写的 Java 程序来做。可以把 <code>FileSystem</code> 想成一份约定，它定义了列目录、打开、创建等操作。它是一个抽象类。实际访问 HDFS 时，通常由 <code>DistributedFileSystem</code> 这个具体实现去和各节点通信。</p>
+<dl class="definitions api">
+<dt>先找对系统</dt><dd><code>Configuration</code> 读取配置，<code>Path</code> 表示路径。<code>FileSystem.newInstance</code> 根据路径和配置取得文件系统实例。只写 <code>/lab</code> 时要确认默认文件系统指向 HDFS。</dd>
+<dt>列出原料</dt><dd><code>listStatus</code> 返回一组 <code>FileStatus</code>。每一项可以告诉我们它是不是普通文件、路径是什么。教材的 <code>PathFilter</code> 可按路径名筛选。这里还要判断类型，直接检查每一项更直观。</dd>
+<dt>开一个出口</dt><dd><code>create(output, false)</code> 创建输出并返回 <code>FSDataOutputStream</code>。第二个参数表示禁止覆盖。所有输入都接到同一个出口上。</dd>
+<dt>依次开入口</dt><dd><code>open(path)</code> 得到 <code>FSDataInputStream</code>。每读完一份就把这个入口关掉，再开下一份。所有输入处理完，再关闭出口。</dd>
+</dl>
+<h3>最容易少写的两个参数</h3>
+<p>程序无须把整个文件装进内存。先拿一个可以反复使用的小数组，装一部分就写一部分。这个临时存放字节的数组叫作<strong>缓冲区</strong>。下面四行是整段程序的核心。</p>
+<pre class="focus-code"><code>int n;
+while ((n = in.read(buf)) != -1) {
+    out.write(buf, 0, n);
+}</code></pre>
+<p><code>in.read(buf)</code> 把读到的字节从数组下标 0 开始填，并返回本次读到的数量，赋给 <code>n</code>。接着判断 <code>n</code> 是否为 −1。只有读到末尾、已经没有更多字节时，才会返回 −1。即使某次没填满，也要继续读。</p>
+<p>暂时把数组缩到 8 格，假设每次尽可能装满。读完 A 到 H，再读一次，只有 I、J、K。提前猜一下，数组的第 4 格现在存的是什么？</p>
+<figure class="plate" id="buffer">
+<div class="choicebar interactive"><button aria-pressed="true" data-buf="0">write(buf, 0, n)</button><button aria-pressed="false" data-buf="1">write(buf)</button></div>
+<div class="diagram" id="bufImage"></div>
+<div aria-live="polite" class="scriptline" id="bufLine"></div>
+<div class="controls interactive"><button id="bPrev">上一步</button><button class="next" id="bNext">读下一次</button><button class="quiet" id="bReset">重置</button></div>
+<figcaption>图 7　数字是数组下标。深色格子是本轮新读入的字节，浅色格子仍保留着上次的内容。<span class="print-hide">切换写法可以在同一轮对照结果。</span></figcaption>
+</figure>
+<p>第 4 格里还是 D。第二次读完，数组里是 <code>IJKDEFGH</code>。<code>write(buf, 0, 3)</code> 表示从下标 0 起，只写 3 个字节。若写整个数组，就会把旧的 DEFGH 也写进去。清空数组只能把多余的字节变成别的值，输出仍然会变长。</p>
+<p>读 <code>c.txt</code> 时数组会变成 <code>LMKDEFGH</code>。这次只写前两格。错误写法最后输出 24 字节，正确写法输出 13 字节。<strong>缓冲区容量由程序决定，本次有效长度由 read 的返回值决定。</strong></p>
+<h3>把零件装在一起</h3>
+<p>完整程序里，先找到 <code>for (FileStatus file : files)</code>。向上看，创建输出流的语句在循环外，所以整个结果只创建一次。再向下看，打开输入流的语句在循环里。Java 的 <code>try (资源)</code> 会在离开相应大括号时自动关闭资源，发生异常时也会执行关闭。</p>
+<details class="check" id="fullCode"><summary>展开完整程序　MergeLogs.java</summary>
+<pre><code id="javaSource">import java.util.Arrays;
+import java.util.Comparator;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.FSDataInputStream;
+import org.apache.hadoop.fs.FSDataOutputStream;
+import org.apache.hadoop.fs.FileStatus;
+import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.Path;
+
+public class MergeLogs {
+    public static void main(String[] args) throws Exception {
+        if (args.length != 2) {
+            throw new IllegalArgumentException("用法：MergeLogs &lt;输入目录&gt; &lt;输出文件&gt;");
+        }
+
+        Configuration conf = new Configuration();
+        Path input = new Path(args[0]);
+        try (FileSystem fs = FileSystem.newInstance(input.toUri(), conf)) {
+            Path dir = fs.makeQualified(input);
+            Path output = fs.makeQualified(new Path(args[1]));
+            if (!fs.getFileStatus(dir).isDirectory()) {
+                throw new IllegalArgumentException("输入必须是目录");
+            }
+            // 从目标文件逐级向上检查，避免把合并结果放回输入目录。
+            for (Path p = output; p != null; p = p.getParent()) {
+                if (p.equals(dir)) {
+                    throw new IllegalArgumentException("输出文件必须在输入目录之外");
+                }
+            }
+
+            FileStatus[] files = fs.listStatus(dir);  // 只列出下一层
+            Arrays.sort(files, Comparator.comparing(f -&gt; f.getPath().getName()));
+
+            byte[] buf = new byte[4096];
+            try (FSDataOutputStream out = fs.create(output, false)) {  // 禁止覆盖
+                for (FileStatus file : files) {
+                    Path path = file.getPath();
+                    if (!file.isFile() || path.getName().endsWith(".abc")) {
+                        continue;
+                    }
+                    try (FSDataInputStream in = fs.open(path)) {
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            out.write(buf, 0, n);  // 只写本次读到的 n 字节，不补换行
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<p>文件名按字符串排序。若想得到 1、2、10 的数字顺序，可在命名时补成 01、02、10。示例只做字节拼接，文本若要求每条记录独占一行，需另定换行规则。该示例直接写目标，运行中断可能留下不完整文件，实际批处理可先写临时路径，核验后再发布。</p>
+</details>
+<p class="interactive"><button class="quiet" id="downloadJava">保存 Java 源文件 ↓</button></p>
+<details class="check"><summary>在已经配置 Hadoop 的 Linux 实验环境里怎样复现？</summary>
+<p>把源码放进新的工作目录，保证可以使用 Java 编译器和 Hadoop 命令，默认文件系统已指向可写的实验 HDFS。下面用独立的临时练习目录，避免与已有示例重名。设 <code>/lab</code> 可写，<code>/lab/merge-demo</code> 尚不存在。网页中的虚拟文件不会自动出现在真实环境里。</p>
+<pre><code>mkdir -p classes
+javac -encoding UTF-8 -cp "$(hadoop classpath)" -d classes MergeLogs.java
+jar cf merge.jar -C classes MergeLogs.class
+
+printf 'ABCDEFGHIJK' &gt; a.txt
+printf 'xx' &gt; b.abc
+printf 'LM' &gt; c.txt
+base=/lab/merge-demo
+hdfs dfs -mkdir -p "$base/in/old"
+hdfs dfs -put a.txt b.abc c.txt "$base/in/"
+hadoop jar merge.jar MergeLogs "$base/in" "$base/merged.txt"
+hdfs dfs -ls "$base/merged.txt"
+hdfs dfs -cat "$base/merged.txt"</code></pre>
+<p>期望长度为 13，最后一行显示 <code>ABCDEFGHIJKLM</code>。程序没有补换行。再次运行合并命令，应当报告目标已存在，原结果保持不变。注意 Shell 的 <code>-getmerge</code> 把合并结果放在本地，这里输出在 HDFS。</p>
+</details>
+<details class="check"><summary>若把 create(output, false) 搬进文件循环，会发生什么？</summary><p>第一份输入创建并写完后，目标就已存在。第二份会遇到禁止覆盖的错误。若随手改成允许覆盖，第二次创建又会截断第一次的结果。应保持一个输出流，依次向后追加每次实际读到的字节。</p></details>
+</section>
+<section id="incident">
+<h2><span>09</span>同一处停顿，三次值班</h2>
+<p>现在交换位置。你来值班，我来报障。</p>
+<blockquote class="report">我能打开这节课。拖到中间，老师刚在黑板上写出 128，画面就停了。换了个浏览器，还是停在这一笔。<small>一名同学　09:17</small></blockquote>
+<p>播放服务读的仍是 <code>/lab/review.mp4</code>。它想要第 4 节里那段 <code>[120, 140)</code>，已正确交付前 12 MiB，接着发生一次连接中断。接下来服务尝试续读，画面却没有向前走。</p>
+<p>隔了两天，又有同学在同一个地方卡住。第三次，连报障的话都一样。分别打开三天的现场，找出每次卡住的原因。这里把播放器、替它读 HDFS 的服务和集群放到同一张图里。服务运行在甲机，乙机是另一台可以独立试读的机器。两台都拥有读取权限。</p>
+<figure class="plate interactive" id="incidentLab">
+<div class="cases"><div class="choicebar"><button data-day="0">周一</button><button data-day="1">周三</button><button data-day="2">周五</button></div><div class="dayoptions"><label><input checked="" id="careful" type="checkbox"/> 显示提示</label><button class="quiet" id="resetDay">重回现场</button></div></div>
+<div class="diagram" id="scene"></div>
+<div class="casebody">
+<div class="toolshelf"><b>查证</b><div><button data-probe="log">续读记录</button><button data-probe="blocks">块 2 位置</button><button data-probe="left">甲机试读</button><button data-probe="right">乙机试读</button></div></div>
+<div aria-label="证据记录" id="dossier"></div>
+<div hidden="" id="hypo">
+<div class="toolshelf"><b>试验</b><div><button data-fix="power">让 C 重新上线</button><button data-fix="net">给甲换条线路</button><button data-fix="pos">改续读位置</button></div></div>
+<form hidden="" id="seekForm"><label>文件偏移 <input id="seekAt" inputmode="numeric" max="300" min="0" required="" step="1" type="number"/> MiB</label><button>重新定位</button></form>
+</div>
+<p id="fieldNote" role="status"></p>
+<div hidden="" id="shiftText"><label for="messageSelf">先自己写一句交接说明，再对照参考记录。</label><textarea id="messageSelf" maxlength="800" placeholder="哪两条证据支持我的判断？还有什么风险没有排除？" rows="3"></textarea><small>选填。文字仅留在当前页面，保存记录时一并导出。</small></div>
+<div class="field-actions"><button hidden="" id="verify">从播放器复测</button><button class="quiet" hidden="" id="undoFix">撤回试验</button><button hidden="" id="foldCase">写下这次交接</button></div>
+</div>
+<div hidden="" id="replay"><h3>回放这次判断</h3><p>点任一行退回当时的现场。可以换一种做法，看看结果会不会改变。</p><ol id="history"></ol></div>
+<article hidden="" id="handoff"></article>
+<figcaption>图 8　教学模拟。查证互不影响，每次只改变一个条件。试读从正确位置直接取剩下的字节，并核对内容。状态保留到刷新页面为止。</figcaption>
+</figure>
+<div class="printcase"><p>在纸上推演。甲、乙各从文件位置 132 独立读 8 MiB。三天的观察如下，分别写下最可能的故障层次、应改变的一个条件和验收标准。</p><table class="simple"><thead><tr><th>现场</th><th>续读位置</th><th>块 2 可用位置</th><th>甲 / 乙试读</th></tr></thead><tbody><tr><td>周一</td><td>132</td><td>B、C、F</td><td>失败 / 成功</td></tr><tr><td>周三</td><td>4</td><td>B、C、F</td><td>成功 / 成功</td></tr><tr><td>周五</td><td>132</td><td>无</td><td>失败 / 失败</td></tr></tbody></table></div>
+<details class="check"><summary>值班提示　为什么要换一台机器再读一次？</summary><p>同一时刻，用同一个路径、同一个偏移和同样权限，换掉发起请求的机器。若乙能读、甲不能读，优先查两台机器到目标的路径差异。两台都能直接读，就回看播放服务实际发出的请求。两台都读不到，还要看名称节点是否有可用的块位置。每次仅改变一个条件，才能解释是哪个变化带来了不同结果。</p></details>
+<details class="check"><summary>三次值班结束后再看　如何向下一班交代？</summary>
+<p><strong>周一。</strong>乙能读同一段，说明至少有一份可用。甲对三个候选节点都超时，换线路后复测成功。这组证据支持甲原有的访问路径异常。进一步定位到哪个网络设备还需要额外检查。</p>
+<p><strong>周三。</strong>文件位置应为 132，第二块内的位置为 4。续读程序把后者直接传给了以文件开头为基准的 <code>seek</code>。读到的字节本身可以校验通过，却属于视频开头。修正定位后，复测必须对照内容和范围。</p>
+<p><strong>周五。</strong>只有块 2 没有可用位置。让原先保存该块、磁盘完好的 C 重新上线并上报后，服务恢复。此时只恢复了一份块 2。应继续跟进 B、F 和副本数量。仅凭“能播放”不能宣布三副本已经齐全。</p></details>
+<h3>把故障交给做设计的人</h3>
+<p>你现在可以租一台空闲 200 MiB 的新机器。平时一台机器掉线，为什么宁可先留着这份空闲，也不把每块磁盘都塞满？</p>
+<p>回看图 3。只让 A 离线。B 和 F 各已用 128，分别剩 72。C、D、E 各已用 172，分别剩 28。空闲空间合计 <strong>228 MiB</strong>，可是一台能再放下完整 128 MiB 块的机器都没有。即使忽略放置约束和额外开销，也无法立即给第一块补足三份。</p>
+<p>加入空闲的新机器，就有了容纳完整副本的候选位置。靠增加机器来扩充集群，叫作<strong>水平扩展</strong>。实际规划还要为块分配、校验、机架故障和修复流量预留余量。开篇的 200 MiB 只用来计算有效内容的容量，不模拟真实磁盘分配门槛。</p>
+<p>开篇只想把录屏放进去。现在你能算出它占多少空间，也知道还要留下多少余地，才能在机器出故障后把它修回来。</p>
+<h3 id="designTitle">你来放副本，让这本书找反例</h3>
+<p>把六台电脑交给你。约定每一块恰好放三份，每台最多存 200 MiB，暂时只算内容。设计一张放置表，让任何一台、任意两台或一整个机架掉线时，录屏都能完整读回。</p>
+<p>起始方案把第一块和第三块放在左架，第二块放在右架。它刚好满足份数和容量要求。仅凭这两项，够不够交付？</p>
+<figure class="plate interactive" id="designer">
+<div class="design-titles"><b>你的放置表</b><button class="quiet" id="dUndo">撤销</button><button class="quiet" id="dHome">恢复起始方案</button></div>
+<div id="keyRow"></div>
+<p class="howto">点亮一个块就放入一份，再点一次取出。每行右侧显示剩余容量。</p>
+<div id="planCells"></div>
+<div class="controls"><button class="next" id="dTest">检验 23 种故障</button><button class="quiet" id="dHint">给我一步提示</button></div>
+<div id="resultPlan" role="status"></div>
+<div id="witness"></div>
+<figcaption>图 9　六种单机、十五种双机、两种整架故障。每次从同一份方案出发，假定名称节点正常、仍在线的副本都能正确读取，期间没有补建。</figcaption>
+</figure>
+<div class="printcase"><table class="simple"><thead><tr><th>左架</th><th>所存块</th><th>右架</th><th>所存块</th></tr></thead><tbody><tr><td>A</td><td>1、3</td><td>D</td><td>2</td></tr><tr><td>B</td><td>1、3</td><td>E</td><td>2</td></tr><tr><td>C</td><td>1、3</td><td>F</td><td>2</td></tr></tbody></table><p>逐一检查六种单机、十五种双机和两种整架故障。找一个反例，再改动尽量少的副本。</p></div>
+<details class="check"><summary>从起始方案出发，至少要挪几份？怎样证明？</summary><p>三个逻辑块都只在一个机架上。每一块都得至少挪一份到另一架，因此至少要挪三份。可以先从纸上擦掉 A 的块 1 和 D 的块 2，再把这两份交换，最后把 B 的块 3 挪到 E。各台机器都没超出容量，每一块也都跨了架。三个改动就能做到，所以三是最小值。</p><p>为什么还扛得住任意两台掉线？对任意一个块，三份都在不同机器上，两台故障至多带走两份。这个推理一次覆盖了所有的两台组合。实际迁移需要临时空间和核验，不能直接照着纸面操作删除在线副本。</p></details>
+<p>向工程团队交代这张表时，最后还要说出它<strong>没保证什么</strong>。如果恰好同时坏掉持有同一块的三台机器，三份都取不到。可以读回数据、能补足副本、能应对下一次故障，是三个不同的承诺。</p>
+</section>
+<section id="practice">
+<h2><span>10</span>独立练习</h2>
+<p>先拿一张白纸，背对屏幕画两次。第一次画同学下载录屏，第二次画老师上传录屏。把名称节点单独放在上面，用实线画字节，用虚线画请求与确认。在每条线上写明是谁向谁发了什么。</p>
+<details class="check"><summary>两张图分别需要出现哪些内容？</summary>
+<p><strong>读。</strong>客户端向名称节点请求打开并查询，名称节点返回有序的块及候选位置。客户端选近的健康副本，直接向数据节点发起读取，文件字节从数据节点流向客户端。跨块时按顺序换块，失败时换副本，读完关闭。</p>
+<p><strong>写。</strong>创建路径并申请块，名称节点返回目标列表。管道按顺序传包，确认从末端沿原路返回。一个块结束后为下一块申请目标，直到关闭输出流并完成文件。若图中名称节点在搬运文件内容，回到<a href="#lookup">第 2 节</a>分清两种线。</p>
+</details>
+<p>下面六题改变了文件、条件或故障位置。先独立作答，再对照推导。若结果恰好答对，也请检查能否解释每一步。</p>
+<article class="problem" id="task-03-1">
+<h3>1. 把一天的记录合成一个文件，能省多少空间？</h3>
+<p>气象站每小时生成一个 10 MiB 的文件，一天共 24 个。HDFS 每块最多存 64 MiB，每块都有 3 份副本。现在可以保留 24 个文件，也可以按时间拼成一个文件，只保留合并结果。合并时不加分隔符。</p>
+<p>分别算出两种方案的块数、副本总份数和存放内容所用的总空间。忽略校验信息等开销。若两种方案占用的空间相同，合并还有什么好处？合并后怎么单独取出第 17 个小时的记录？</p>
+<details><summary>查看推导与自查</summary>
+<ol>
+<li>每个文件都从自己的第一块开始写。24 个小文件各占一块，共 24 块，集群里有 24 × 3 = 72 份块副本。每份只有 10 MiB，总计 720 MiB。</li>
+<li>合并后文件长 240 MiB，依次写入 64、64、64、48 MiB。共 4 块、12 份块副本，内容仍占 240 × 3 = 720 MiB。</li>
+<li>文件和块的数量减少了，负责管理目录和块信息的 NameNode 要记的条目也少了。顺序读一天的数据只需打开一个文件。</li>
+<li>单独查一个小时就要知道它在文件中的位置。第 17 个小时前面有 16 份记录，跳过 16 × 10 = 160 MiB，再读 10 MiB 即可。如果每小时的文件大小会变，合并时可以另记每段的起点和长度。</li>
+</ol>
+<p><strong>自查</strong> 如果你算出省了 60 × 64 MiB，检查是否把每块的容量上限都算成了实际写入量。试着解释为什么最后一块只计 48 MiB。</p>
+</details>
+</article>
+<article class="problem" id="task-03-2">
+<h3>2. 重启后看得见文件名，为什么还读不完？</h3>
+<p>NameNode 重启时，先读到一份目录快照（FsImage），其中 <code>/draft</code> 依次由块 B9、B2 组成。随后它重放了操作日志（Edits），最后一条操作将 <code>/draft</code> 改名为 <code>/june</code>。</p>
+<p>保存块的三台 DataNode 都发来了表示自己仍在运行的心跳。D1 和 D3 已上报各自的块清单，都只有 B9。D2 的清单还没到。现在应该打开哪个路径？能否据此断定 B2 已永久丢失？如果稍后 D2 上报了 B2，问题又有什么变化？</p>
+<details><summary>查看推导与自查</summary>
+<ol>
+<li>先还原文件名和块顺序。快照记录了当时的状态，重放改名操作后应打开 <code>/june</code>。改名没有改变内容，仍要先读 B9，再读 B2。</li>
+<li>再找每块的位置。此时 NameNode 可以把 D1、D3 列为 B9 的候选节点，却还给不出 B2 的位置。客户端即使拿到了文件开头，也无法根据现有信息读完。</li>
+<li>D2 的心跳只能说明节点在响应。收到它的块清单前，B2 的下落尚未查清。收到清单后，若各块都能正常读取，客户端就能从 D1 或 D3 读 B9，再从 D2 读 B2。</li>
+<li>还要看副本是否够用。若目标是每块 3 份，此时 B9 还缺 1 份，B2 还缺 2 份。恢复正常复制后，系统可以用现有的健康副本补齐。在补齐前，D2 离线会再次影响文件后半段。</li>
+</ol>
+<p><strong>自查</strong> 用自己的话分别说出目录快照和日志、心跳、块清单各回答了什么问题。特别留意，同一块 B9 的两份副本都不能替代 B2。</p>
+</details>
+</article>
+<article class="problem" id="task-03-3">
+<h3>3. 读到一半断线，从哪里接着读？</h3>
+<p>在第 1 题合并后的文件中，从开头跳过 62 MiB，再连续读 71 MiB。每块上限仍为 64 MiB。第一块可以从 D1 读，第二块可以从 D2 或 D4 读，第三块可以从 D4 读。</p>
+<p>客户端先选 D1，再选 D2。D2 已交付 9 MiB 校验通过的数据，随后连接中断。请画出客户端向谁询问位置、向谁读取内容，并逐段写出从哪台机器读多少。切换副本时，在文件中和在第二块中各应跳过多少？</p>
+<details><summary>查看推导与自查</summary>
+<p>从文件开头算，读取起点为 62，终点为 62 + 71 = 133。下文用 <code>[起点, 终点)</code> 表示包含起点、读到终点前为止的区间，单位都为 MiB。</p>
+<pre><code>客户端 → NameNode    询问各块的位置
+NameNode → 客户端    返回候选节点
+D1 → 客户端          [62, 64)     2
+D2 → 客户端          [64, 73)     9
+D4 → 客户端          [73, 128)   55
+D4 → 客户端          [128, 133)   5</code></pre>
+<p>断线时，客户端已经拿到 2 + 9 = 11 MiB。下一段的文件偏移为 62 + 11 = 73 MiB。第二块从文件偏移 64 MiB 开始，因此切到 D4 的第二块副本时只需跳过 73 − 64 = 9 MiB。进入第三块时，块内偏移重新从 0 开始。</p>
+<p><strong>自查</strong> 四段长度相加应为 71，前一段的终点应当等于下一段的起点。若从第二块开头直接继续交给应用，就会重复 9 MiB。连接中断本身也不足以证明 D2 的磁盘已经损坏。</p>
+</details>
+</article>
+<article class="problem" id="task-03-4">
+<h3>4. 重发了一部分数据，文件会变长吗？</h3>
+<p>客户端写入 66 MiB，每块上限 64 MiB，第一块已经写完。为了便于手算，把第二块的 2 MiB 分成 4 个等大的数据包。客户端把包发给 D1，D1 转发给 D2，D2 再转发给 D3。</p>
+<p>客户端发完 4 个包，只收到前两个包的成功确认（ACK），连接就断了。假设系统成功重建了写入管道，客户端把所有尚未确认的包各重发了一次，之后写入成功。请画出原管道中确认的返回方向，算出客户端总共发出了多少 MiB 的文件内容，以及最终文件长度。只数客户端发给第一个节点的内容。</p>
+<details><summary>查看推导与自查</summary>
+<ol>
+<li>原管道中，数据沿着“客户端 → D1 → D2 → D3”传递，确认沿着“D3 → D2 → D1 → 客户端”返回。每个中间节点需要把自己的结果和下游的结果一起反馈给上游。</li>
+<li>每包 2 ÷ 4 = 0.5 MiB。第 3、4 包还没收到确认，可能数据已到而确认没回来，也可能数据仍在途中。按题设重发量为 2 × 0.5 = 1 MiB。</li>
+<li>客户端首次发出 66 MiB，重发 1 MiB，合计 67 MiB。重发包对应的仍是原来的数据位置，成功恢复后文件长度为 66 MiB。</li>
+<li>应用关闭输出流时，客户端还要处理剩余数据、等齐所需的确认，并向 NameNode 请求完成文件。最后一个包离开客户端时，还不能判断文件已经成功写完。</li>
+</ol>
+<p><strong>自查</strong> 能否解释为什么第 3 包可能已到达 D3，客户端却仍需处理这个未确认的包？计算发送量时别再乘 3，题目只数第一段链路。</p>
+</details>
+</article>
+<article class="problem" id="task-03-5">
+<h3>5. 同名文件显示两个温度，怎样保留并核对两版？</h3>
+<p>在已配置好 HDFS 的 Linux 电脑上，你把本地的 <code>station.txt</code> 上传到了 <code>/weather/in/</code>，后来又在本地把温度改成 23。现在运行两条命令，结果如下。</p>
+<pre><code>$ cat ./station.txt
+23
+$ hdfs dfs -cat /weather/in/station.txt
+19</code></pre>
+<p>解释两个读数的来源。保留原来的 19，把新版放进 HDFS 的新目录 <code>/weather/check/</code>。列出新目录，查看内容，再下载到本地新文件 <code>back.txt</code>，逐字节核对。假设有写权限且新目录和新文件都还不存在。</p>
+<details><summary>查看推导与自查</summary>
+<p>第一次上传时，HDFS 得到了一份当时的文件内容。后来本地编辑只改动了当前目录下的文件。第一条命令读取本地文件，第二条通过 HDFS 客户端读取集群中的旧版。</p>
+<pre><code>hdfs dfs -mkdir -p /weather/check
+hdfs dfs -put ./station.txt /weather/check/
+hdfs dfs -ls /weather/check/
+hdfs dfs -cat /weather/check/station.txt
+hdfs dfs -get /weather/check/station.txt ./back.txt
+cmp ./station.txt ./back.txt
+echo $?</code></pre>
+<p><code>-put</code> 从本地上传，<code>-get</code> 从集群下载。<code>-ls</code> 能检查新路径，<code>-cat</code> 应显示 23。<code>cmp</code> 比较两个本地文件的每个字节，紧接着的 <code>echo $?</code> 若输出 0，说明内容一致。</p>
+<p><strong>自查</strong> 再读一次 <code>/weather/in/station.txt</code> 应仍得到 19。只检查文件名和长度会漏掉本题的差异，因为 19 和 23 恰好一样长。</p>
+</details>
+</article>
+<article class="problem" id="task-03-6">
+<h3>6. 两个文件合并后多了 7 个字节，错在哪一行？</h3>
+<p>用 Java 合并 HDFS 目录中的文件。只取当前目录下以 <code>.txt</code> 结尾的普通文件，按文件名字典序拼接，不插入换行。目录中有 <code>02.txt</code>（内容为 HI）、<code>01.txt</code>（内容为 ABCDEFG）、临时文件 <code>temp.abc</code> 和子目录 <code>old.txt</code>。每个字母占 1 字节。</p>
+<p>程序用同一个 4 字节数组暂存每次读到的数据。按要求排列好输入后，第一个文件的 <code>read</code> 依次返回 4、2、1、−1，第二个返回 2、−1。请手算这段错误循环实际写出了什么，再写出正确的合并代码。输出文件放在另一个目录，已有同名结果时应停止，不能覆盖。</p>
+<pre><code>while ((n = in.read(buf)) != -1) {
+    out.write(buf);
+}</code></pre>
+<details><summary>查看推导与自查</summary>
+<p><code>read</code> 返回本次读到的字节数，返回 −1 才表示读到了文件末尾。读到 2 个字节时，只有数组的前两格被改写。后两格仍保留上次的内容。</p>
+<pre><code>输入文件    返回值   数组四格   本次该写
+01.txt       4      A B C D    ABCD
+01.txt       2      E F C D    EF
+01.txt       1      G F C D    G
+02.txt       2      H I C D    HI</code></pre>
+<p>原循环每次写完整个数组，结果为 <code>ABCDEFCDGFCDHICD</code>，共有 16 字节。正确结果为 <code>ABCDEFGHI</code>，共有 9 字节。后三次写入分别多写了 CD、FCD、CD，正好是 2 + 3 + 2 = 7 字节。</p>
+<p>下面假定 <code>fs</code> 是已连接 HDFS 的 FileSystem，<code>source</code> 和 <code>target</code> 分别是输入目录和输出文件的 Path 对象。先筛选并排序，再打开一次输出流，逐个打开输入流。</p>
+<pre><code>List&lt;Path&gt; files = new ArrayList&lt;&gt;();
+for (FileStatus item : fs.listStatus(source)) {
+    Path p = item.getPath();
+    if (item.isFile() &amp;&amp; p.getName().endsWith(".txt")) {
+        files.add(p);
+    }
+}
+files.sort(Comparator.comparing(Path::getName));
+
+byte[] buf = new byte[4];
+try (FSDataOutputStream out = fs.create(target, false)) {
+    for (Path p : files) {
+        try (FSDataInputStream in = fs.open(p)) {
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+}</code></pre>
+<p><code>write(buf, 0, n)</code> 从数组第 0 格开始只写本次读到的 n 个字节。<code>create(target, false)</code> 遇到已有目标就报错。内层的 <code>try</code> 在每个文件读完后关闭输入流，外层等所有文件写完再关闭输出流。</p>
+<p><strong>自查</strong> 若只检查后缀，会误选哪个目录？若每次写完发现本次少于 4 字节，就提前关闭当前输入流，会漏掉哪个字母？答出 <code>old.txt</code> 和 G 后，再检查输出流是否放在文件循环外面。</p>
+</details>
+</article>
+</section>
+<section id="references">
+<h2><span>11</span>教材与视频索引</h2>
+<h3>回到课内材料</h3>
+<p>《大数据技术原理与应用》第 4 版，第 3 章，以下用书上印刷页码。校内《第 3 章　分布式文件系统 HDFS》课件第 2 页将 3.6 数据读写、3.7 编程实践列为“熟练掌握”。本章据此标注了四个小节。</p>
+<table class="simple"><thead><tr><th>想查的内容</th><th>本章</th><th>教材页码</th></tr></thead><tbody>
+<tr><td>设计动机、块与角色</td><td><a href="#blocks">01–02</a></td><td>48–56</td></tr>
+<tr><td>副本、放置、恢复</td><td><a href="#copies">03</a></td><td>56–59</td></tr>
+<tr><td>读写过程</td><td><a href="#read">04–05</a></td><td>59–61</td></tr>
+<tr><td>镜像与日志、架构局限</td><td><a href="#recovery">06</a></td><td>52–56</td></tr>
+<tr><td>命令、网页与 Java</td><td><a href="#shell">07–08</a></td><td>61–67</td></tr>
+<tr><td>章末题与实验 2</td><td><a href="#practice">10</a></td><td>67–69</td></tr>
+</tbody></table>
+<p>练习与值班情境均为本章另编。实验 2 还包含按行读取和 URL 访问等任务，可在完成本章后对照教材上机。图中六台机器和视频容量经过简化。</p>
+<h3>按问题回看视频</h3>
+<p>哈喽鹏程的 HDFS 系列。时间按九集字幕定位，点击问题前往相应片段。打开视频和下方文档需要联网。</p>
+<table class="simple" id="videoIndex"><thead><tr><th>分集</th><th>从这里开始看</th><th>继续追问</th></tr></thead><tbody><tr><td>P1</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=1&amp;t=157"><small>02:37</small>　单机坏了怎么办</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=1&amp;t=505"><small>08:25</small>　小文件为什么多了麻烦</a></td></tr>
+<tr><td>P2</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=2&amp;t=16"><small>00:16</small>　怎样看架构图</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=2&amp;t=239"><small>03:59</small>　上传时谁做什么</a></td></tr>
+<tr><td>P3</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=3&amp;t=64"><small>01:04</small>　129 兆切几块</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=3&amp;t=262"><small>04:22</small>　断开一架会怎样</a></td></tr>
+<tr><td>P4</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=4&amp;t=178"><small>02:58</small>　镜像和日志怎样用</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=4&amp;t=434"><small>07:14</small>　谁来做检查点</a></td></tr>
+<tr><td>P5</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=5&amp;t=116"><small>01:56</small>　怎样建立写管道</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=5&amp;t=302"><small>05:02</small>　读时怎样选位置</a></td></tr>
+<tr><td>P6</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=6&amp;t=55"><small>00:55</small>　只报回来十块</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=6&amp;t=154"><small>02:34</small>　为什么要等上报</a></td></tr>
+<tr><td>P7</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=7&amp;t=41"><small>00:41</small>　怎样分担目录压力</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=7&amp;t=106"><small>01:46</small>　主节点坏了谁接管</a></td></tr>
+<tr><td>P8</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=8&amp;t=125"><small>02:05</small>　上传和下载的方向</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=8&amp;t=148"><small>02:28</small>　完整地址与路径</a></td></tr>
+<tr><td>P9</td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=9&amp;t=24"><small>00:24</small>　配置文件怎样分工</a></td><td><a href="https://www.bilibili.com/video/BV1ZZ421W7o2/?p=9&amp;t=273"><small>04:33</small>　查集群还是查文件</a></td></tr></tbody></table>
+<h3>查实现时先确认版本</h3>
+<p>教材实验采用 Hadoop 3.3.5，本章 Java 示例按 3.3.6 客户端编译。部署在其他版本时，以实际配置与对应版本的文档为准。</p>
+<ul class="sources">
+<li>核实块大小、常见三副本放置、读写及安全模式，查 Apache Hadoop 3.3.6 <a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html">HDFS 架构</a>和<a href="https://raw.githubusercontent.com/apache/hadoop/rel/release-3.3.6/hadoop-hdfs-project/hadoop-hdfs/src/main/resources/hdfs-default.xml">默认参数</a>。</li>
+<li>核对检查点、主备切换与独立命名空间，分别查<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HdfsUserGuide.html">用户指南</a>、<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSHighAvailabilityWithQJM.html">高可用配置</a>和<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/Federation.html">联邦架构</a>。</li>
+<li>核对命令参数，查<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-common/FileSystemShell.html">文件系统 Shell</a>和<a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-hdfs/HDFSCommands.html">HDFS 命令</a>。</li>
+<li>核对 Java 操作和每次读到的长度，查 <a href="https://hadoop.apache.org/docs/r3.3.6/api/org/apache/hadoop/fs/FileSystem.html">FileSystem</a>、<a href="https://hadoop.apache.org/docs/r3.3.6/api/org/apache/hadoop/fs/FSDataInputStream.html">FSDataInputStream</a>、<a href="https://hadoop.apache.org/docs/r3.3.6/api/org/apache/hadoop/fs/Syncable.html">Syncable</a> 和 <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStream.html">Java InputStream</a>。</li>
+</ul>
+</section>
+
+</article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="02.html"><small>上一章</small>Hadoop 架构与部署</a><a href="04.html"><small>下一章</small>分布式数据库 HBase →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html" aria-current="page"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="03.js?v=2"></script>
+</body></html>

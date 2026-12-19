@@ -1,0 +1,28 @@
+
+.seatOne{display:grid;grid-template-columns:repeat(6,1fr);margin:10px auto 16px;max-width:575px;gap:10px 3px}
+.seatOne svg{display:block;width:min(90%,67px);height:auto;margin:auto}
+.seatSum{display:flex;align-items:center;justify-content:space-around;font-size:.92em;flex-wrap:wrap}
+.seatSum b{font-size:1.22em;color:var(--tone)}
+.seatLog{display:flex;justify-content:center;gap:7px;margin:12px 0}
+.seatLog i{font:16px var(--mono);border-bottom:2px solid #9cbcaf;padding:4px .42em}
+.seatLog i.repeat{color:#9c4821;border-color:currentColor}
+#arrival label,#mixSlide{display:grid;grid-template-columns:5em 1fr 7em;gap:.7em;align-items:center;font-size:.92em;max-width:620px;margin:.35em auto}
+#mixSlide{grid-template-columns:9em 1fr 3em}
+#arrival output,#mixSlide output{font:15px var(--mono);text-align:right}
+.rateBar{margin:11px auto;max-width:620px}
+.rateBar p{display:flex;justify-content:space-between;margin:4px 0;font-size:.92em;font-variant-numeric:tabular-nums}
+.rateBar div{height:18px;background:#edf0ef;overflow:hidden}
+.rateBar i{display:block;height:100%;transition:width .3s ease}
+#arrival .response,#auditWhy{min-height:3.5em}
+#lateFilm .oneTime{display:flex;gap:1.1em;align-items:center;justify-content:center;margin:1.3em auto;font-size:.9em}
+#lateFilm .oneTime b{border-left:3px solid #98aba6;padding-left:12px;font-weight:500}
+#lateFilm .oneTime b.hot{border-color:var(--tone);color:var(--tone);background:#eef5ee}
+#assignSix{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:16px 0}
+#assignSix label{text-align:center;font-size:.9em}
+#assignSix select{width:100%;margin-top:5px;padding:6px 2px}
+#assignSix .bad{border-color:#ab5735;background:#fcf1e5}
+#extraSix{font-size:.92em;color:#a05026}
+#auditWhy{color:var(--tone)}
+@media(max-width:600px){#assignSix{grid-template-columns:repeat(3,1fr)}#arrival label{font-size:14px;grid-template-columns:4em 1fr 6em}#arrival output{font-size:13px}.seatLog i{padding:.2em;font-size:14px}.seatSum{font-size:.85em}.seatLog{gap:3px}#lateFilm .oneTime{gap:.6em}}
+
+@page{@bottom-center{content:"01　 /　 " counter(page)} @top-right{content:"第 1 章　大数据概述"}}

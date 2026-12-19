@@ -30,3 +30,11 @@
 !/assets/voyage-films.js
 !/tests/
 !/tests/check.mjs
+!/classic.html
+!/book/
+!/book/*.html
+!/book/*.css
+!/book/*.js
+!/book/*.svg
+!/tests/edition.mjs
+!/book/handbook.pdf

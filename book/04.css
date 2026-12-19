@@ -1,0 +1,15 @@
+
+#hb-load [data-hb-bars]{margin:1em 0}
+#hb-load .hb-bar{display:grid;grid-template-columns:2em 1fr 3em;align-items:center;gap:.5em;margin:.36em 0}
+#hb-load .hb-bar>span{background:#edf2ef;height:.92em}
+#hb-load .hb-bar i{display:block;height:100%;background:var(--tone)}
+#hb-load .hb-bar b{font-variant-numeric:tabular-nums;text-align:right}
+#hb-load [data-hb-explain]{font-size:.9em;line-height:1.65}
+#hb-history [data-hb-history],#hb-crash [data-hb-parts]{margin:.85em 0}
+#hb-route .hb-route{display:grid;gap:0;grid-template-columns:minmax(0,1fr) minmax(0,1fr);font-size:.9em;line-height:1.6}
+#hb-route .hb-route>div{border-block:1px solid var(--line);padding:.65em .4em;overflow-wrap:anywhere}
+#hb-route .hb-route>div:is(:first-child,:last-child){grid-column:1/-1;text-align:center;border:none;color:var(--tone)}
+#hb-route .hb-route .hb-focus{background:#e2efe9;color:#08594e}
+#hb-route .hb-route b{display:block}
+
+@page{@bottom-center{content:"04　 /　 " counter(page)} @top-right{content:"第 4 章　分布式数据库 HBase"}}

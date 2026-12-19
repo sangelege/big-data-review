@@ -1,0 +1,15 @@
+
+#gpath .gchart{display:block;width:100%;max-width:520px;margin:auto}
+#gpath .gpackets{text-align:center;line-height:1.6;margin:.25em 0}
+#gpartition .gsides{display:grid;grid-template-columns:1fr 1fr;gap:.55em}
+#gpartition .gsides button{margin:.3em .2em 0 0;min-width:2.45em;padding-inline:.4em}
+#gpartition .controls,#gmatch .controls,#grestore .controls,#grank .controls{display:flex;flex-wrap:wrap;gap:.45em;margin:.6em 0}
+#gpartition [aria-pressed=true],#gmatch [aria-pressed=true],#grestore [aria-pressed=true]{color:white;background:#08685c}
+#grank label{display:flex;align-items:center;gap:.4em;margin:.6em 0;flex-wrap:wrap}
+#grank input{accent-color:#08685c}
+#grank .gscore{display:grid;grid-template-columns:1.2em 1fr 4.6em;gap:.4em;align-items:center}
+#grank .gscore span{background:#e4ede9;display:block;height:1em}
+#grank .gscore i{background:#08685c;display:block;height:100%}
+#grank .gscore b{text-align:right;font-variant-numeric:tabular-nums}
+
+@page{@bottom-center{content:"13　 /　 " counter(page)} @top-right{content:"第 13 章　图计算与 Pregel"}}

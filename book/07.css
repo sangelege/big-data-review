@@ -1,0 +1,11 @@
+
+#mrroutes fieldset{border:0;margin:0 0 .65em;padding:0}
+#mrroutes label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.25em;margin:0 1em .4em 0}
+#mrroutes input{accent-color:#08685c}
+#mrboard .mr-halves{display:grid;grid-template-columns:1fr 1fr;text-align:center;gap:.4em}
+#mrboard .mr-halves div{padding:.45em .15em;min-width:0;border-block:1px solid #b3c9c1;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+#mrboard .mr-halves b{display:block;color:#08685c}
+#mrboard .mr-bridge{text-align:center;font-size:.9em;margin:.5em 0}
+#mrmean .controls{display:flex;gap:.4em;flex-wrap:wrap}
+
+@page{@bottom-center{content:"07　 /　 " counter(page)} @top-right{content:"第 7 章　MapReduce 批处理"}}

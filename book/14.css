@@ -1,0 +1,19 @@
+
+#compare14 .circles14{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;padding:.3em 0}
+#compare14 .circles14 span{font-size:.9em;color:#536566;width:2.4em;height:2.4em;border-radius:50%;display:grid;place-items:center;background:#f0f1ee}
+#compare14 .circles14 .u14{background:#f5e6d7;color:#81471d;outline:1px dashed #99561e}
+#compare14 .circles14 .i14{background:#d5ece3;color:#0a5949;outline:2px solid #0a6958;font-weight:700}
+#matrix14 button{padding:.15em;min-height:34px;width:100%;font-variant-numeric:tabular-nums}
+#matrix14 button[aria-pressed=true]{background:#d8efe7;color:#145345;border-color:#428875}
+#matrix14 table{table-layout:fixed;text-align:center}
+#matrix14 td,#matrix14 th{padding:.25em}
+#votes14 table{font-size:.9em}
+#parts14 .strips,#axisplot14 .strips{display:flex;position:relative;background:#f0f1ee;height:26px;margin:4px 0 10px}
+#parts14 .strips span,#axisplot14 .strips span{display:block;height:100%}
+#parts14 .legend14,#axisplot14 .legend14{font-size:.9em}
+#axisplot14 .scale14{display:flex;justify-content:space-between;font-size:.8em;margin-top:.6em;color:#546669}
+#axisplot14 .strips i{position:absolute;top:6px;width:14px;height:14px;border-radius:50%;transform:translateX(-50%);background:#08685c}
+#axisplot14 .strips{background:repeating-linear-gradient(to right,#c2d0ca 0 1px,#f0f1ee 1px 25%)}
+#mix14 output{min-width:3em}
+
+@page{@bottom-center{content:"14　 /　 " counter(page)} @top-right{content:"第 14 章　大数据应用与可视化"}}

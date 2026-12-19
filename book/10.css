@@ -1,0 +1,17 @@
+
+#sparkengine .skengine,#sparksplit .skbranch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5em;text-align:center}
+#sparkengine .skengine div{padding:.45em .15em;border-block:1px solid #d9e1dd;line-height:1.65}
+#sparkengine .skengine b{display:block;color:#08685c}
+#sparkengine .skdriver,#sparksplit .skjoin{text-align:center}
+#sparkcut .skview{width:100%;max-width:440px;margin:auto;display:block}
+#sparkcut .sklegend{text-align:center;margin:.25em 0}
+#sparksplit .skbranch button{display:block;margin:.65em auto;white-space:normal;width:100%;min-height:3.5em;line-height:1.45}
+#sparksplit [aria-pressed=true]{border:2px dashed #08685c;background:#e6f2ef;color:#08685c}
+#sparksplit [aria-pressed=true]::before{content:"已切开 · "}
+#sparksplit .controls,#skrestore .controls{display:flex;flex-wrap:wrap;align-items:center;gap:.4em}
+#sparksplit input{max-width:5.5em;font:inherit}
+#skrestore fieldset{border:0;padding:0;margin:0 0 .7em}
+#skrestore label{display:inline-flex;align-items:center;gap:.2em;margin:0 .6em .4em 0}
+#skrestore input{accent-color:#08685c}
+
+@page{@bottom-center{content:"10　 /　 " counter(page)} @top-right{content:"第 10 章　Spark 与 RDD"}}

@@ -1,0 +1,16 @@
+
+#cloud-size .cs-ruler{display:flex;height:1.65em;position:relative;background:#eff1ef;margin:1.4em 0 .65em}
+#cloud-size .cs-ruler i:first-child{background:#106b61}
+#cloud-size .cs-ruler i:nth-child(2){background:#a0cdc1}
+#cloud-size .cs-ruler b{position:absolute;top:-.3em;bottom:-.3em;left:80%;border-left:2px solid #884321}
+#cloud-size .counts{font-size:.88em;gap:.4em 1em}
+#cloud-move .actions{margin-top:1em}
+#cloud-move [data-cm-state]{font-size:.91em}
+#cloud-path .cp-track{display:grid;grid-template-columns:1fr 1.4em 1fr;line-height:1.65;gap:.3em;align-items:center;text-align:center;font-size:.94em}
+#cloud-path .cp-track>span{border-block:1px solid var(--line);padding:.6em .2em;overflow-wrap:anywhere}
+#cloud-path .cp-track small{display:block}
+#cloud-path .cp-track b{color:var(--tone)}
+#cloud-path .cp-track>span.cp-active{background:#e4f0ea;border-color:var(--tone)}
+#cloud-path .cp-caption{text-align:center;color:var(--tone);font-weight:600}
+
+@page{@bottom-center{content:"06　 /　 " counter(page)} @top-right{content:"第 6 章　云数据库与 UMP"}}

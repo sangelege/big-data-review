@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="开学第一天，三栋楼要按入口统计刷卡次数。你在笔记本上跑出了正确数字。实验老师又问了一句，“你怎么证明它真的用上了集群？”">
+<title>Hadoop 架构与部署 · 跑通一个只有两行的作业 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="02.css?v=2">
+</head>
+<body data-chapter="2" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 2 章　Hadoop 架构与部署</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 2 章　Hadoop</a>
+<a href="#proof"><i>01</i><span>先做一份知道答案的数据</span></a>
+<a href="#hadoop"><i>02</i><span>一份作业怎么交给多台机器</span></a>
+<a href="#versions"><i>03</i><span>为什么书里有两套角色名</span></a>
+<a href="#modes" class="exam"><i>04</i><span>先选模式，再写配置</span></a>
+<a href="#settings" class="exam"><i>05</i><span>四份配置文件怎样互相配合</span></a>
+<a href="#launch" class="exam"><i>06</i><span>第一次建库与每天开机</span></a>
+<a href="#accept" class="exam"><i>07</i><span>用两行文本做一次完整验收</span></a>
+<a href="#clinic"><i>08</i><span>接手一台“已经装好”的实验机</span></a>
+<a href="#measure"><i>09</i><span>加了四台机器，会快四倍吗</span></a>
+<a href="#practice"><i>10</i><span>独立练习</span></a>
+<a href="#references"><i>11</i><span>教材与参考资料</span></a>
+<div class="note-index"><span class="dot"></span> 课件明确标注的重点<br><a class="practiceLink" href="../classic.html#focus/group2">做本章专项题 →</a></div></nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 2 章　/　Hadoop 架构与部署</p><h1>跑通一个只有两行的作业</h1>
+<p class="lead">开学第一天，三栋楼要按入口统计刷卡次数。你在笔记本上跑出了正确数字。实验老师又问了一句，“你怎么证明它真的用上了集群？”</p></div>
+<section id="proof"><h2><span>01</span>先做一份知道答案的数据</h2>
+<p>为了让出错时有地方查，先把复杂的刷卡记录缩成一件事。每次成功刷卡，只写一个入口名。北门写 north，南门写 south，东门写 east。两台设备各交来一行，所有单词都用小写，之间用一个空格隔开。</p>
+<pre><code>north south north
+south east north</code></pre>
+<p>给自己十秒钟，先数出三个数。以后不论程序搬到哪里，输入相同、规则相同，结果都应当是东门 1 次、北门 3 次、南门 2 次。合计 6 次，可以再和原始单词总数对账。这里数的是刷卡次数，同一个人刷两次要算两次。</p>
+<figure class="plate" id="wordsTwo"><figcaption>图 1　先让一个人读完，再让两个人各读一行。每个短竖线代表一次出现。图里按行分工只是手算安排，后面会解释真正的任务划分。</figcaption></figure>
+<h3>为什么把小作业放到大机器上</h3>
+<p>这份文件只有 35 字节，前提是用 UTF-8 写出上面两行，每行末尾只有一个换行字节。把第一行数一遍，三个五字母单词占 15 字节，两个空格和换行再占 3 个。第二行比第一行少 1 个，合计 18 + 17 = 35。</p>
+<p>如果为了这份文件启动一组工作进程，光是分派任务、准备运行环境、交换中间结果，就可能比直接算完还久。小文件的用途是<b>验收</b>。有了确定的答案，你可以换存储位置、换运行方式，每换一步都核实输出。一下子换成几百 GB 的文件，算错一个门的次数也未必看得出来。</p>
+<details class="check"><summary>三个结果加起来是 6，就证明程序对了吗？</summary><p>还差一次逐项比较。把 north 的一次误写成 east，三个总数变为 2、2、2，合计仍是 6。老师同时要看输入内容、逐项输出、运行记录和结果路径。每种证据能排除的错误不同。</p></details>
+</section>
+<section id="hadoop"><h2><span>02</span>一份作业怎么交给多台机器</h2>
+<p>把一组联网协作的计算机叫作<strong>集群</strong>，其中一台叫节点。下载到磁盘上的程序文件还没有在做事。运行一次程序，操作系统给它安排内存和执行机会，这份运行中的实例叫<strong>进程</strong>。一台电脑可以同时运行多个进程。看到五个进程名，不能据此数出五台服务器。</p>
+<p>我们把“统计这些文件中各个词出现了几次”整体交给系统，叫提交一份<strong>作业</strong>（Job）。作业可以分成很多任务（Task）。如果有一天日志多到一台机器无法按时完成，就要让多台机器协作，最好让任务靠近数据所在的地方。</p>
+<h3>如果你自己写一个分工程序</h3>
+<p>你得知道哪台机器保存了哪个文件。若一台机器停机，要知道还能从哪里读。下一个班也来交作业时，还要决定谁先用内存。两份程序都统计到 north，最后得让相同的门名碰到一起。每写一个新统计都要解决这些问题，会反复付出同样的代价。</p>
+<p><strong>Apache Hadoop</strong> 把分布式存储、资源管理和批处理等工作做成可以复用的开源框架。写词频程序的人仍要定义“一个词是什么”“怎么合并”。框架负责把它变成一组能在机器上运行的任务。先记住四个名字各自回答什么问题。</p>
+<dl class="definitions"><dt>HDFS</dt><dd><b>字节在哪里？</b> 对外给出文件路径，内部把文件按块存入数据节点。名称节点管理目录和块的信息，数据节点保存内容。第 3 章会拆开一次完整读写。</dd><dt>YARN</dt><dd><b>谁分配运行资源？</b> 集群的资源管理器协调内存、处理器等资源，节点管理器在具体机器上管理运行环境。一份应用还有自己的协调者。第 8 章会看到它怎样申请资源。</dd><dt>MapReduce</dt><dd><b>统计怎样并行？</b> Map 把单词变成形如 (north, 1) 的键值对，中间过程把相同键的数据交到一起，Reduce 再按键求和。第 7 章会亲手安排这些数据如何移动。</dd><dt>Common</dt><dd><b>它们怎样复用基础能力？</b> 一组公共库提供读取配置、访问文件系统等共用功能。它随调用方一起工作，检查进程时不用寻找一台名叫 Common 的服务器。</dd></dl>
+<figure class="plate" id="placeTwo"><figcaption>图 2　把作业分别放到本机、只启用 HDFS 的一台机器、完整的 YARN 环境中。图里按本次作业实际使用的服务着色。</figcaption></figure>
+<p>如果客户端先将所有数据下载到一处，再交给其他机器去算，网络会反复搬运大文件。若调度条件允许，可以把一段较短的计算逻辑送到持有相应数据的机器上执行，减少读取输入时跨网络的流量。这叫<strong>数据本地性</strong>。后续按门名合并时，数据仍可能需要过网。</p>
+<details class="check"><summary>一台服务器既存文件又算词频，它到底是哪种节点？</summary><p>角色可以重叠。同一台工作机可以运行 DataNode 保存数据，也运行 NodeManager 管理计算资源。前者的磁盘坏了，要检查数据副本。后者失去联系，要检查任务和可用资源。能把角色分开描述，才知道异常时先查哪一层。</p></details>
+</section>
+<section id="versions"><h2><span>03</span>为什么书里有两套角色名</h2>
+<p>Hadoop 的早期工作与网页搜索项目 Nutch 有关。抓来的网页需要存放、建立索引和定期重算。Google 发表的分布式文件系统 GFS 与 MapReduce 思路提供了参考，相关开源实现从搜索项目中独立出来。这个来历解释了为什么许多入门题都在处理成批的文件。</p>
+<p>读旧图时，先看谁负责计算资源。Hadoop 1.x 的第一代 MapReduce 里，JobTracker 既要考虑集群分工，也要追踪很多作业的进度。TaskTracker 在工作机上负责具体任务。工作种类和规模增加后，集中在一起的职责会变重。</p>
+<p>到了以 YARN 为核心的架构，公共的资源仲裁交给 ResourceManager，节点上的执行环境交给 NodeManager，每个应用自己的协调者叫 ApplicationMaster。这样，除了 MapReduce，其他计算引擎也能在合适的配置下共享集群。Hadoop 3.x 继续使用这一分工。看到 Hadoop 3 就把 YARN 换回旧角色，会把两代图混在一起。</p>
+<figure class="mini-figure"><table class="simple"><thead><tr><th>读图时的问题</th><th>第一代 MapReduce</th><th>基于 YARN 的应用</th></tr></thead><tbody><tr><td>集群资源谁调度</td><td>JobTracker</td><td>ResourceManager</td></tr><tr><td>单个作业谁协调</td><td>JobTracker 也负责</td><td>对应应用的 ApplicationMaster</td></tr><tr><td>各机执行环境谁管</td><td>TaskTracker</td><td>NodeManager</td></tr><tr><td>文件由谁保存</td><td colspan="2">若使用 HDFS，两边都可由 DataNode 保存</td></tr></tbody></table><figcaption>表 1　一个旧角色的职责可以拆到多个新角色上，不宜只用连线做一对一替换。</figcaption></figure>
+<h3>生态图里的其他工具要全部启动吗</h3>
+<p>先把工作说成动词。在课程的历史架构图里，采集日志可能看见 Flume，传递连续消息会看到 Kafka，关系库和 Hadoop 间批量转移数据会看到 Sqoop。它们处理的是数据怎么进来、怎么传递。运行本章例子时，手工上传两行就够了。</p>
+<p>要按行键查最近的设备记录，可以研究 HBase。要按条件汇总多张历史表，可以用 Hive 描述查询，由配置的执行引擎完成。Tez 和 Spark 可以承担不同的计算任务。ZooKeeper 用于分布式协调。旧课程图还会列出 Pig 的数据流脚本、Mahout 的机器学习工具、Oozie 的工作流调度和 Ambari 的集群管理。认读这些名称时，先分清它们服务于哪一步。</p>
+<aside class="margin"><b>框架、生态与发行版</b>四个核心模块、围绕它们协作的独立项目、厂商或社区打包的发行版，范围各不相同。课件列出的工具跨越多个年代。还原课程架构时按题目版本作答，新项目选型另看维护状态、兼容性和团队能力。</aside>
+</section>
+<section id="modes"><h2><span>04</span>先选模式，再写配置</h2><p class="flag">课件 2.3.4　配置与启动重点</p>
+<p>在终端敲一行命令，通常由叫作 Shell 的程序读懂这一行，找到命令，传入参数。<code>pwd</code> 显示本机当前目录，<code>ls</code> 看这个目录里有什么，<code>cd</code> 切换目录。加了 <code>hdfs dfs</code> 以后，后面那条文件操作由 Hadoop 客户端解释。两边都能列目录，很容易误以为列的是同一个地方。</p>
+<p>回答“当前是哪种模式”至少要分开问两件事。<b>文件读的是本地还是 HDFS，作业由本地执行器还是 YARN 管理？</b> 然后再数服务分布在几台机器上。</p>
+<table class="simple"><thead><tr><th>环境</th><th>文件与计算</th><th>能验证什么</th></tr></thead><tbody>
+<tr><td>单机本地</td><td>本机文件、本地进程完成计算</td><td>程序逻辑和小样输入</td></tr>
+<tr><td>伪分布式</td><td>一台主机运行分开的服务进程。可先开 HDFS，再配 YARN</td><td>路径、配置、服务通信和作业提交</td></tr>
+<tr><td>完全分布式</td><td>多台机器共同承担存储和计算</td><td>跨机传输、资源竞争、机器故障等实际现象</td></tr></tbody></table>
+<p>在一台电脑上先启动 HDFS，作业仍配置本地运行。此时程序能从 HDFS 读取文件，YARN 的应用列表却找不到它，这两条观察可以同时成立。伪分布式很适合学习角色分工，一台主机断电会同时带走上面的所有进程，无法验证跨主机容错。</p>
+<h3>安装前把三个地址抄在纸上</h3>
+<p>下面以独立 Linux 实验机上的 Hadoop 3.3.6 为例。你可以只用网页里的模拟环境学完整个过程。若已有课程集群，沿用管理员给的地址与用户，不需要自己初始化。课件示例使用 3.1.3，路径、端口和样例包名应与实际环境对应。</p>
+<ol>
+<li><strong>安装目录。</strong>假设 Hadoop 二进制包已解开到 <code>/usr/local/hadoop</code>。下面的 <code>bin</code> 放命令，<code>sbin</code> 放管理脚本，<code>etc/hadoop</code> 放配置。用有权限的普通实验用户操作。</li>
+<li><strong>Java 目录。</strong>Hadoop 许多服务运行在 Java 虚拟机中。<code>JAVA_HOME</code> 指向 JDK 的根目录，例如里面能找到 <code>bin/java</code>。在交互终端能运行 java，不保证服务启动脚本也能找到它。</li>
+<li><strong>数据目录。</strong>选择实验用户能写、容量合适、不会被临时清理的本机目录。配置里的 name 与 data 分别指名称节点管理信息和实际数据块各自的落盘位置。与用户看到的 HDFS 路径分开记。</li>
+</ol>
+<pre><code>cd /usr/local/hadoop
+pwd
+java -version
+echo "$JAVA_HOME"
+bin/hadoop version
+ls etc/hadoop</code></pre>
+<p>实验机要预先装好与版本相容的 Java，在 <code>etc/hadoop/hadoop-env.sh</code> 里设置正确的 <code>JAVA_HOME</code>。用 <code>start-dfs.sh</code> 这类脚本统一启动服务时，需要实验用户已按环境要求配置好到相关主机的 SSH 登录，单节点示例也包括本机。SSH 在这里用于远程启动进程，客户端实际读取文件时另走 HDFS 的通信路径。</p>
+<details class="check"><summary>如果 bin/hadoop version 成功，证明什么？什么还没有验证？</summary><p>证明当前终端至少能启动这个客户端并读出版本。名称节点可能没启动，工作节点也可能全离线，YARN 更未必配置。接着应检查默认文件系统地址、服务可达性、数据节点注册，最后跑一个读写作业。</p></details>
+</section>
+<section id="settings"><h2><span>05</span>四份配置文件怎样互相配合</h2><p class="flag">课件第 34–37 页　从属性推理实际行为</p>
+<p>程序要到一个地方找服务，需要地址。<code>hdfs://localhost:9000</code> 可以分成三段。<code>hdfs</code> 指使用哪种文件系统，<code>localhost</code> 指命令所在的这台机器，<code>9000</code> 是这次示例选择的服务端口。端口像一个编号，让同一台电脑上的不同服务可以分别接收请求。</p>
+<p>网页可以用另一个端口。示例中，浏览器访问名称节点管理页面用 <code>http://localhost:9870</code>。把 9870 拼在 <code>hdfs://</code> 后面，不会自动把浏览器页面变成文件服务。若换了一台电脑再访问 localhost，你访问的也随之变成那台电脑自身。</p>
+<h3>先让客户端找到文件系统</h3>
+<p>配置文件是 XML 文本。成对标签划出一段内容，<code>property</code> 表示一项设置，<code>name</code> 是属性名，<code>value</code> 是取值。下面的片段都要放在各自文件唯一的 <code>&lt;configuration&gt; … &lt;/configuration&gt;</code> 里面。已有同名属性就检查原值，避免同时出现多套互相矛盾的设置。</p>
+<p><strong>core-site.xml</strong> 提供公共设置。我们让没有显式写协议和主机的路径默认使用这台实验机上的 HDFS。</p>
+<pre><code>&lt;property&gt;
+  &lt;name&gt;fs.defaultFS&lt;/name&gt;
+  &lt;value&gt;hdfs://localhost:9000&lt;/value&gt;
+&lt;/property&gt;</code></pre>
+<p><strong>hdfs-site.xml</strong> 说明 HDFS 的存储策略。实验只有一个 DataNode，目标副本数取 1。下面两个文件目录要先由实验环境准备好，且与其他集群隔离。</p>
+<pre><code>&lt;property&gt;
+  &lt;name&gt;dfs.replication&lt;/name&gt;
+  &lt;value&gt;1&lt;/value&gt;
+&lt;/property&gt;
+&lt;property&gt;
+  &lt;name&gt;dfs.namenode.name.dir&lt;/name&gt;
+  &lt;value&gt;file:///srv/learn/nn&lt;/value&gt;
+&lt;/property&gt;
+&lt;property&gt;
+  &lt;name&gt;dfs.datanode.data.dir&lt;/name&gt;
+  &lt;value&gt;file:///srv/learn/dn&lt;/value&gt;
+&lt;/property&gt;</code></pre>
+<p><code>file:///</code> 明确选择所在机器的本地文件系统。课件还列出了 <code>hadoop.tmp.dir</code>，会影响一批使用默认路径的组件。这里把存储目录单独写清，方便检查。若把目标副本数设成 3，一台 DataNode 无法提供三个独立的放置位置。某次写入在达到最低要求后仍可能成功，副本不足会继续存在。</p>
+<h3>要把作业交给 YARN，还差两件事</h3>
+<p><strong>mapred-site.xml</strong> 指定 MapReduce 的运行方式和应用需要找的程序库。类路径可以理解为 Java 去哪里找运行所需的类和包。</p>
+<pre><code>&lt;property&gt;
+  &lt;name&gt;mapreduce.framework.name&lt;/name&gt;
+  &lt;value&gt;yarn&lt;/value&gt;
+&lt;/property&gt;
+&lt;property&gt;
+  &lt;name&gt;mapreduce.application.classpath&lt;/name&gt;
+  &lt;value&gt;$HADOOP_MAPRED_HOME/share/hadoop/mapreduce/*:$HADOOP_MAPRED_HOME/share/hadoop/mapreduce/lib/*&lt;/value&gt;
+&lt;/property&gt;</code></pre>
+<p><strong>yarn-site.xml</strong> 让节点管理器提供 MapReduce 使用的中间数据传送服务，并按单节点示例把运行依赖的环境变量传给任务。不同发行包的默认配置有差异，核对时逐项比较。</p>
+<pre><code>&lt;property&gt;
+  &lt;name&gt;yarn.nodemanager.aux-services&lt;/name&gt;
+  &lt;value&gt;mapreduce_shuffle&lt;/value&gt;
+&lt;/property&gt;
+&lt;property&gt;
+  &lt;name&gt;yarn.nodemanager.env-whitelist&lt;/name&gt;
+  &lt;value&gt;JAVA_HOME,HADOOP_COMMON_HOME,HADOOP_HDFS_HOME,HADOOP_CONF_DIR,CLASSPATH_PREPEND_DISTCACHE,HADOOP_YARN_HOME,HADOOP_HOME,PATH,LANG,TZ,HADOOP_MAPRED_HOME&lt;/value&gt;
+&lt;/property&gt;</code></pre>
+<details class="check"><summary>改完 mapred-site.xml，为什么 hdfs dfs -ls 依然列出本机文件？</summary><p>先看路径是否显式写了 <code>file:///</code>。若用无协议路径，检查客户端加载的 <code>core-site.xml</code> 与 <code>fs.defaultFS</code>。mapred-site.xml 决定 MapReduce 怎样运行，不能替代默认文件系统的选择。若有多套安装，要检查实际执行的命令和配置目录。</p></details>
+</section>
+<section id="launch"><h2><span>06</span>第一次建库与每天开机</h2><p class="flag">课件第 35–40 页　能写步骤，也能说明顺序</p>
+<p>名称节点要把目录树和操作日志保存在自己的存储目录里。全新的空白实验环境第一次建立文件系统时，需要初始化这份管理信息。以后重启要靠原有记录找回目录，所以初始化和启动必须分开。</p>
+<aside class="margin"><b>把危险的那一步单独记住</b>课件中的 <code>bin/hdfs namenode -format</code> 是初始化名称节点存储的命令。只用于确认全新、允许初始化且没有待保留数据的环境。已用过的集群、已有实验数据或状态不明时，不要执行。启动失败时重新格式化可能破坏元数据。下方的日常启动步骤假定已完成首次初始化。</aside>
+<h3>按可以核实的顺序启动</h3>
+<p>以下命令位于安装目录，适用于已经完成前述配置、当前服务关闭的单节点实验机。课程环境如果已由管理员启动，直接从检查开始。先让存储层就绪，再启动计算资源管理，出错时更容易定位。</p>
+<pre><code>cd /usr/local/hadoop
+sbin/start-dfs.sh
+jps
+bin/hdfs getconf -confKey fs.defaultFS
+bin/hdfs dfs -ls /
+bin/hdfs dfsadmin -report</code></pre>
+<p><code>jps</code> 能列出这台机器上当前用户可见的 Java 进程。单节点典型输出中可找 NameNode、DataNode，在普通非高可用配置下还可能看到 SecondaryNameNode。看见名字只是第一步。继续核对默认地址，确认能访问根目录，检查报告里是否有可用的数据节点。空目录可能没有列表输出，还要看命令是否成功。</p>
+<pre><code>sbin/start-yarn.sh
+jps
+bin/yarn node -list
+bin/yarn application -list -appStates ALL</code></pre>
+<p>这次关注 ResourceManager、NodeManager 和实际注册的节点。示例中管理页面通常分别在 <code>http://localhost:9870</code> 和 <code>http://localhost:8088</code>。前者看 HDFS 容量与文件，后者看 YARN 应用与资源。之前的作业若已结束，默认的运行中列表可能没有它，查记录时同时确认应用编号、状态范围和保留时间。</p>
+<figure class="plate" id="bootTwo"><figcaption>图 3　第一天与第二天只有开头不同。退回任一步，先说出已经留在磁盘上的东西，再看下一步。</figcaption></figure>
+<details class="check"><summary>能打开名称节点管理网页，也能列出目录，为什么新文件仍可能写不进去？</summary><p>列目录主要查管理信息，写内容还要找到可用的数据节点。逐项查有没有已注册的数据节点、可用空间是否足够、目标目录是否允许写，名称节点是否仍在安全模式。网页能打开只能证明那条网页访问链路可用。</p></details>
+</section>
+<section id="accept"><h2><span>07</span>用两行文本做一次完整验收</h2><p class="flag">课件 2.3.4　运行实例与结果验证</p>
+<p>准备一个新的工作目录，把两行原始数据写到本机，再给这次实验选一个没有使用过的 HDFS 路径。下面使用 Linux 的 <code>mktemp -d</code> 创建独立目录，命令行保持在 Hadoop 安装目录。假定实验用户拥有自己的 HDFS 主目录和写权限。</p>
+<pre><code>work=$(mktemp -d)
+printf 'north south north\nsouth east north\n' &gt; "$work/gates.txt"
+wc -c "$work/gates.txt"
+base="/user/$(whoami)/$(basename "$work")"
+bin/hdfs dfs -mkdir -p "$base/in"
+bin/hdfs dfs -put "$work/gates.txt" "$base/in/"
+bin/hdfs dfs -cat "$base/in/gates.txt"</code></pre>
+<p><code>wc -c</code> 数本机文件的字节。最后一行把 HDFS 的内容读回来。先看 35，再看两行内容。若目标里多了一份旧输入，程序就会多算。运行前还可以用 <code>bin/hdfs dfs -ls "$base/in"</code> 看实际输入清单。</p>
+<p>Hadoop 的示例程序打成了 JAR 文件。JAR 是用来打包 Java 类和相关资源的一种文件。下面的 <code>wordcount</code> 选择词频统计示例，后面两个参数分别是输入目录和新结果目录。</p>
+<pre><code>bin/hadoop jar share/hadoop/mapreduce/hadoop-mapreduce-examples-3.3.6.jar wordcount "$base/in" "$base/out"
+bin/hdfs dfs -ls "$base/out"
+bin/hdfs dfs -cat "$base/out/part-*"</code></pre>
+<p>若实际安装的版本不同，可先列出 <code>share/hadoop/mapreduce/</code> 核对包名。结果通常放在一个或多个 <code>part-</code> 开头的文件中。看见 <code>_SUCCESS</code> 时，它是成功标志文件，业务答案在分片文件里。下面按门名展示应得到的内容，跨多个分片时不要假定整体已经有序。</p>
+<pre><code>east    1
+north   3
+south   2</code></pre>
+<p>最后回到提交日志中找这一轮的 <code>application_…</code> 编号，在 YARN 中用同一编号核对最终状态，检查输入输出与刚才的作业一致。再次运行时应换一个新的输出目录，例如 <code>"$base/out2"</code>。默认文件输出会检查结果目录是否已存在，防止意外覆盖。</p>
+<aside class="margin"><b>把三种写法放回版本里</b>课件还举了 <code>hadoop fs</code>、<code>hadoop dfs</code> 和 <code>hdfs dfs</code>。现代文件系统 Shell 可以按 URI 和默认配置选择文件系统。日常可以用 <code>hadoop fs</code> 表示通用文件操作，用 <code>hdfs dfs</code> 操作课内的 HDFS 路径。<code>hadoop dfs</code> 是旧用法。最终落点还要看路径和配置。</aside>
+<p>实验结束，若是自己启动的独立环境，确认作业已完成后，可先用 <code>sbin/stop-yarn.sh</code> 停止计算服务，再用 <code>sbin/stop-dfs.sh</code> 停止文件服务。停止进程以后，未删除的持久化数据仍在对应磁盘上。</p>
+</section>
+<section id="clinic"><h2><span>08</span>接手一台“已经装好”的实验机</h2>
+<p>现在换你验收。上一个同学说四份配置都写完了，终端里还有正确结果。你拿到这台机器，必须证明文件在集群上，作业经过 YARN，逐项结果正确。下面模拟三份独立现场。先读日志再动设置，尽量只改一个条件。</p>
+<figure class="plate interactive" id="clinicTwo">
+<div class="choicebar" id="caseTwo"><button>一　找不到文件</button><button>二　没有任务</button><button>三　重跑失败</button></div>
+<p id="twoTicket"></p>
+<div id="twoEvidence"><button>查默认地址</button><button>查执行框架</button><button>列输入与结果</button><button>查应用记录</button></div>
+<pre aria-live="polite" id="twoLog"></pre>
+<div id="twoSet"><label>fs.defaultFS<select><option>file:///</option><option>hdfs://localhost:9000</option><option>hdfs://localhost:9870</option></select></label><label>执行框架<select><option>local</option><option>yarn</option></select></label><label>输出目录<select><option>/lab/out</option><option>/lab/out2</option><option>/lab/out3</option></select></label></div>
+<div class="actions"><button class="next" id="twoTry">按当前设置提交</button><button class="quiet" id="twoReset">还原现场</button></div>
+<p id="twoVerdict" role="status"></p>
+<figcaption>图 4　模拟环境已启动 HDFS 与 YARN，输入路径固定为 /lab/in。每次提交读取当前选择。成功后会留下输出目录，重复提交也要考虑它。</figcaption></figure>
+<div class="printcase"><table class="simple"><thead><tr><th>故障</th><th>现场记录</th><th>先改哪一项</th></tr></thead><tbody><tr><td>找不到输入</td><td>默认 file:///，文件只在 HDFS</td><td>默认文件系统</td></tr><tr><td>结果对，应用为空</td><td>HDFS 可用，框架为 local</td><td>框架与新输出路径</td></tr><tr><td>重跑失败</td><td>输入存在，/lab/out 已存在</td><td>新输出路径</td></tr></tbody></table></div>
+<h3>一个数字需要哪些证据才能站得住</h3>
+<p>第一个现场，<code>/lab/in</code> 只有路径，没有写文件系统。默认值为 <code>file:///</code>，于是客户端在本机磁盘上找同名目录。先确认输入在哪个系统，再修正地址。若误填管理网页的端口，即使机器名正确，仍然不能按文件协议通信。</p>
+<p>第二个现场，计算逻辑正确，HDFS 也有文件，运行框架却是 local。要提交到 YARN，需要改运行框架，并使用一个没有存在过的输出路径。本地执行器也能在 HDFS 中留下输出。存储证据无法独自证明执行地点。</p>
+<p>第三个现场，管理员保留着上次正确的结果。使用新的结果目录再核验，能保留两轮证据供比较。若把上次的成功记录当成本次的结果，连根本没提交成功都可能看不出来。</p>
+<details class="check"><summary>在真实集群里，页面没有应用就一定是 local 吗？</summary><p>不能直接下这个结论。先核对连接的集群、当前账号的可见权限、提交是否在客户端阶段就失败、过滤范围与历史记录是否过期，再看作业配置和提交回执。模拟实验限定了其他条件，真实排查必须补上这些证据。</p></details>
+</section>
+<section id="measure"><h2><span>09</span>加了四台机器，会快四倍吗</h2>
+<p>假设单机任务总用时 100 秒，读清单和最后汇总有 20 秒必须按顺序完成，另有 80 秒可以平均分给多台机器。先忽略网络、磁盘竞争和任务启动。四台机器一起算，可分部分缩短到 20 秒，总时间变成 40 秒，只有 2.5 倍加速。</p>
+<figure class="plate" id="timeTwo"><div class="interactive"><label>并行工作机数 <input id="nTwo" max="12" min="1" type="range" value="4"/><output></output></label><label>每多一台的协调开销 <input id="tTwo" max="8" min="0" step="1" type="range" value="0"/><output></output></label></div>
+<div id="twoPlot"></div><p aria-live="polite" class="response" id="twoCalc"></p><div class="actions interactive"><button id="twoBest">找当前条件下最快的台数</button><button class="quiet" id="twoAgain">复原</button></div>
+<figcaption>图 5　单次用时模型。串行部分固定 20 秒，可分部分为 80 秒除以机器数，额外成本假定随增加的机器数线性增长。条形共用时间尺度。</figcaption></figure>
+<p>把每多一台的开销调到 4 秒。四台共需 20 + 20 + 12 = 52 秒，五台需要 20 + 16 + 16 = 52 秒，再增加一台反而要约 53.33 秒。两种方案同样快时，还要考虑资源占用、可靠性和是否给其他作业留出位置。</p>
+<p>真实的机器分在不同机架，跨机架传输会经过共享网络。磁盘快慢、数据分布、任务竞争和故障重试都会影响结果。决定增加机器前，先测时间花在哪里。课件的 TestDFSIO 偏向测文件读写，排序类作业可以观察读写、计算和中间交换的综合开销。</p>
+<p>测试时固定输入规模、程序版本和资源配置，区分冷启动和缓存已热的情况，同条件重复多次并记录波动。若一轮读的是本机文件，下一轮从远端读取，就很难把时间差全部归给机器数量。搬到云上运行也需要检查存储位置、网络、计费和弹性扩缩带来的代价。</p>
+<details class="check"><summary>如果协调开销恰好为零，给它无限多台机器能否压到 10 秒？</summary><p>不能，可分部分可以越来越短，固定的 20 秒仍要执行。加速比上限趋近 100 ÷ 20 = 5。想进入 10 秒以内必须重新设计串行部分。这个结论依赖固定问题规模与给定模型。</p></details>
+</section>
+<section id="practice"><h2><span>10</span>独立练习</h2>
+<article class="problem" id="task-02-1"><h3>1. 一台机器到底跑了几个角色？</h3><p>一台实验机的 jps 显示 NameNode、DataNode、SecondaryNameNode、ResourceManager、NodeManager 和 Jps。客户端读写 HDFS 正常。能把它称为六节点完全分布式集群吗？若该机器断电，哪些能力还能由这台机器提供？</p><details><summary>查看推导与自查</summary><p>列出的是本机可见的 Java 进程，Jps 是检查工具自身。多个角色可以共处一台主机。题设若只部署在这一台机器，属于伪分布式。名称节点管理目录，数据节点保存块，第二名称节点辅助做检查点，后两种管理资源和执行环境。主机断电后，这台主机上的服务都不可用。要论证其他机器可接管，必须另有主备配置和健康副本的证据。</p></details></article>
+<article class="problem" id="task-02-2"><h3>2. 昨天已经上传，今天看不见</h3><p>甲在命令行看到默认值是 <code>hdfs://lab:9000</code>，乙看到 <code>file:///</code>。两人都检查 <code>/reports/day1</code>，甲看见数据，乙说文件丢了。给出最小验证步骤和两种仍可能失败的原因。</p><details><summary>查看推导与自查</summary><p>同一串绝对路径由两个文件系统解释。让乙在有权限的同一实验环境中用 <code>hdfs dfs -ls hdfs://lab:9000/reports/day1</code> 检查相同地址，再对照默认值和实际加载的配置目录。如果显式路径可用，修正本机默认配置或保留显式地址。若仍失败，检查主机名是否能解析、网络服务是否可达、路径权限与用户身份。不能把“访问失败”直接改写成“数据已删”。</p></details></article>
+<article class="problem" id="task-02-3"><h3>3. 配置文件掉了四张标签</h3><p>把 <code>mapreduce_shuffle</code>、<code>dfs.replication</code>、<code>fs.defaultFS</code>、<code>mapreduce.framework.name</code> 分别放回文件。指出哪个是属性的取值，并说明只改其中一项为什么不足以完成整个部署。</p><details><summary>查看推导与自查</summary><p><code>mapreduce_shuffle</code> 是 yarn-site.xml 中 <code>yarn.nodemanager.aux-services</code> 的一个取值。其余三个依次是 hdfs-site.xml、core-site.xml、mapred-site.xml 里的属性名。要使一份作业在 YARN 中处理 HDFS 的数据，客户端要找对文件服务，存储要有合适的副本与可用节点，计算框架要指向 YARN，节点还需要对应的运行环境与辅助服务。写好配置后还得核实进程、注册状态和真实作业回执。</p></details></article>
+<article class="problem" id="task-02-4"><h3>4. 每天开机的脚本里多了一行</h3><p>有人把首次建立文件系统时的格式化步骤放在启动脚本最前面，理由是保证每次目录干净。说明后果，并给出保留历史数据的检查顺序。</p><details><summary>查看推导与自查</summary><p>应先停止使用这份脚本。初始化会涉及已有名称节点存储和集群标识，可能使原来的目录与块无法正常对应。先确认所用配置、存储位置、原有状态和可恢复副本，再按正常流程启动已有服务，查管理日志、数据节点报告、已知文件的内容，最后提交到新输出目录。若已误操作，要保护原现场并交由维护人员恢复。重试格式化会扩大风险。</p></details></article>
+<article class="problem" id="task-02-5"><h3>5. 同样的词频，三种交付</h3><p>甲提交了一张词频截图。乙还提供 HDFS 结果目录。丙又给出对应时间的 YARN 应用编号和成功状态。分别能说明什么？把第二行改成 <code>South east north</code>，大小写敏感的词频程序会怎样输出？</p><details><summary>查看推导与自查</summary><p>甲能说明展示值，缺少输入和运行来源。乙能进一步说明结果存在于指定 HDFS，但也可能由本地执行器写入。丙若把编号、输入、结果目录与本次运行对应起来，才有证据支持确实由 YARN 管理。变更后 South 1、east 1、north 3、south 1，共 6。若业务要求两个南门名等价，先定义大小写规范，再统计。</p></details></article>
+<article class="problem" id="task-02-6"><h3>6. 采购前写下可以推翻的预测</h3><p>一个任务原来需要 180 秒，其中 36 秒不能并行。可分部分平均分配，每多一台增加 3 秒额外成本。比较 4 台、6 台和 9 台。若上线后 9 台反而更快，哪条假设值得复查？</p><details><summary>查看推导与自查</summary><p>可分部分是 180 − 36 = 144 秒。四台为 36 + 36 + 9 = 81 秒，六台为 36 + 24 + 15 = 75 秒，九台为 36 + 16 + 24 = 76 秒。给定方案中六台最快。实测若颠倒，先量波动是否超过一秒，再查协调成本是否真按台数线性增长、任务有无倾斜、九台的内存是否正好能容纳工作集、比较时缓存与数据位置是否一致。模型提供的是可以检验的预测。</p></details></article>
+</section>
+
+<section id="references"><h2><span>11</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 2 章，印刷页 31–47。配合第 17、26–40 页课件复习配置与启动。</p><p>课内复习可对照第 15 页生态分工、第 17 与 26–40 页配置启动、第 41–48 页集群扩展。单节点示例按 Apache Hadoop 3.3.6 编写。多机环境另看 <a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-common/ClusterSetup.html">集群配置指南</a>，文件操作查 <a href="https://hadoop.apache.org/docs/r3.3.6/hadoop-project-dist/hadoop-common/FileSystemShell.html">文件系统 Shell</a>。本章的模拟实验不连接真实集群。</p><h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。课件第 17 页圈定安装与使用。视频用集群演示，配置地址以实验环境为准。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=5&amp;t=65">P5　01:05</a></td><td>从存储文件到并行处理</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=6&amp;t=310">P6　05:10</a></td><td>存储、资源管理与计算的分工</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1TS411A75R/?p=1&amp;t=0">P1　00:00</a></td><td>从实验环境起步</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1TS411A75R/?p=2&amp;t=21">P2　00:21</a></td><td>Hadoop 的服务启动与进程</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-common/SingleCluster.html">单节点安装与配置</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="01.html"><small>上一章</small>大数据概述</a><a href="03.html"><small>下一章</small>分布式文件系统 HDFS →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html" aria-current="page"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="02.js?v=2"></script>
+</body></html>

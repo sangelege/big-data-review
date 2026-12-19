@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="一座数字图书馆试用了新版“下一本读什么”。旧版每展示一千次，有 140 次被点开。新版同样展示一千次，有 240 次被点开。负责手机和电脑的两位同事却都说，自己负责的那一端，点击率下降了。三张报表能同时算对吗？">
+<title>大数据应用与可视化 · 推荐栏的点击率从 14% 升到 24%，能换新版吗 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="14.css?v=2">
+</head>
+<body data-chapter="14" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 14 章　大数据应用与可视化</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 14 章　大数据应用与可视化</a>
+<a href="#decision"><i>01</i><span>先定下一次点击能说明什么</span></a>
+<a href="#signals"><i>02</i><span>没有人给新书打分，怎么推荐</span></a>
+<a href="#matrix"><i>03</i><span>横着看读者，竖着看书</span></a>
+<a href="#rank"><i>04</i><span>两种算法为什么选了不同的书</span></a>
+<a href="#audit"><i>05</i><span>图上的一个点怎样从日志长出来</span></a>
+<a href="#mix"><i>06</i><span>解开 14% 和 24% 的矛盾</span></a>
+<a href="#visual"><i>07</i><span>让读者能从图回到原数</span></a>
+<a href="#fields"><i>08</i><span>换一个行业，先换掉分母</span></a>
+<a href="#scale"><i>09</i><span>馆藏扩大后，怎样保留这张手算表的含义</span></a>
+<a href="#practice"><i>10</i><span>独立练习</span></a>
+<a href="#references"><i>11</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 14 章　/　大数据应用与可视化</p><h1>推荐栏的点击率从 14% 升到 24%，能换新版吗</h1><p class="lead">一座数字图书馆试用了新版“下一本读什么”。旧版每展示一千次，有 140 次被点开。新版同样展示一千次，有 240 次被点开。负责手机和电脑的两位同事却都说，自己负责的那一端，点击率下降了。三张报表能同时算对吗？</p></div>
+<section id="decision"><h2><span>01</span>先定下一次点击能说明什么</h2>
+<p>你读完一本《飞鸟图鉴》。下一页只有一个空位，可以放《迁徙路线》，也可以放《星野札记》。前者延续刚才的主题，后者可能带来意外的发现。图书馆要的是减少找书时间，还是让读者愿意多读一本？这两种目标会改变推荐规则，也会改变最后画在图上的数字。</p>
+<p>先选一个能从日志直接核对的小目标。每次推荐卡片实际进入可视区域，就记一次<strong>曝光</strong>，分配一个展示编号。在它出现后的十分钟内，同一张卡片被打开过至少一次，这次曝光就算命中。读者来回点三次，也只算一次。本文称这一比例为<strong>点击率</strong>，缩写 CTR。</p>
+<div class="equation"><b>点击率 = 被点过的有效曝光数 ÷ 有效曝光总数</b><span>例如展示 10 次，其中 3 次被点开，点击率为 3 ÷ 10 = 30%。</span></div>
+<p>这里的分母是展示次数。同一个人看了十次推荐卡片，贡献十次曝光。若问题换成“有多少读者愿意尝试推荐”，需要按读者去重，分母改为看过推荐的读者数。两种数字都能合理，必须在图上写清。</p>
+<p>被点击说明卡片引起了注意。标题诱人、内容失望也能得到点击。要验证读者是否真的找到合适的书，可以再记录后续是否开始阅读、是否短时间退出，以及后续几天读者接触到多少不同主题。把主要目标和防止副作用的指标同时列出来，以免为了抬高一个数牺牲阅读体验。</p>
+<details class="check"><summary>新页面预先装载五张封面，读者只看到了第一张，点开又退回两次。日志应该怎样数？</summary><p>按本章约定，只有进入可视区域才记曝光。如果返回时仍是同一次展示，分母 1，被点过的曝光数 1。四张只被下载的封面不算曝光。若页面真的重新展示并分配新编号，则按新曝光判断。先统一编号规则，才能比较两个页面。</p></details>
+</section>
+<section id="signals"><h2><span>02</span>没有人给新书打分，怎么推荐</h2>
+<p>把系统可能知道的事实分成三份。第一份是书的内容，包含主题、阅读难度、关键词。第二份是读者的行为，例如收藏、完整阅读、主动评分。第三份是这次访问的条件，例如只想找一本十分钟能读完的短文。用不同的事实，可以做出几条相当不同的推荐路线。</p>
+<dl class="definitions"><dt>热门与规则</dt><dd>列出本周被不同读者完整读过次数较多的书，剔除当前不可借的书。没有个人历史也能使用。若每次都把热门放在第一位，它还会因获得更多曝光而继续热门。</dd>
+<dt>基于内容</dt><dd>从已经喜欢的书中找出主题，再匹配新书标签。即使《湿地手册》今天刚入库，还没有读者，也可以凭“生态、鸟类”进入候选。标签太窄会让推荐长期重复同一主题。</dd>
+<dt>协同过滤</dt><dd>利用许多读者留下的共同选择找联系。例如同一批人反复同时选择鸟类书和星空摄影书，即使两书主题标签没有重叠，也能建立联系。</dd>
+<dt>混合推荐</dt><dd>分别取出一批内容相近的书、行为相近的书和合适的新书，再统一去重和排序。保留每个候选的来路，便于解释为什么出现，也便于排查哪条途径失效。</dd></dl>
+<p>主动给一本书打四星，称为<strong>显式反馈</strong>。打开、阅读、收藏等行为让我们间接推测偏好，称为<strong>隐式反馈</strong>。打开一本书可能只是误触，没读过一本书也可能只因从未见过它。下面先用“读完”这一种行为建表，这样每个数字的来源都容易复查。</p>
+<h3>从几千本缩到一个位置</h3>
+<p>如果给整座馆藏的每一本书都运行复杂模型，读者会等很久。先用较便宜的方法找出一小批值得考虑的书，这一步通常叫<strong>召回候选</strong>。接着估计其合适程度，按分数排序。最后检查借阅条件、已读记录、主题重复和展示位置，才把一条结果发到页面。</p>
+<p>后面排序程序再聪明，也无法从一个完全缺少新书的候选列表里选出新书。新读者、新书缺少历史时难以靠行为进行匹配，叫作<strong>冷启动</strong>。给新读者提供自选主题，给新书补上内容标签并留少量探索位置，分别填补的是表格的不同空白。</p>
+<details class="check"><summary>想推荐读者之前没看过的书，为什么不能在建表前就删掉所有已读记录？</summary><p>这些记录是推测偏好的证据。先保留它们求相似性，再从目标读者的候选中排除已读项。换成复习提醒、消耗品复购等任务，过去读过或买过的项目反而可能应该保留。</p></details>
+</section>
+<section id="matrix"><h2><span>03</span>横着看读者，竖着看书</h2>
+<p>固定一个历史截止日，书架上先摆四本书。A 是《飞鸟图鉴》，B 是《河流地理》，C 是《迁徙路线》，D 是《星野札记》。一位读者在截止日前完整读过某书，就在交叉格中填 1。没有这条证据填 0。读过两遍也填 1。</p>
+<table class="simple"><thead><tr><th>读者</th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead><tbody>
+<tr><td>甲</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+<tr><td>乙</td><td>1</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>丙</td><td>1</td><td>0</td><td>0</td><td>1</td></tr>
+<tr><td>丁</td><td>0</td><td>1</td><td>0</td><td>1</td></tr>
+<tr><td>戊</td><td>1</td><td>0</td><td>0</td><td>1</td></tr>
+</tbody></table>
+<p>横着读出甲的集合 {A, B}，乙的集合 {A, B, C}。竖着看 A 那一列，能读出这本书的读者集合 {甲, 乙, 丙, 戊}。横着比两行叫基于用户的协同过滤（UserCF），竖着比两列叫基于物品的协同过滤（ItemCF）。两种方法的输入可以完全相同。</p>
+<h3>两个人都选过 A，到底有多像</h3>
+<p>只数共同读过的书会偏向读书多的人。若一位读者读完整个书架，他与任何人都至少共享对方读过的全部书。要区分这种广泛阅读和兴趣重合，可以把共同项放在两人涉及的全部不同项目中考察。</p>
+<div class="equation"><b>J(X, Y) = 共同项数 ÷ 合并去重后的项数</b><span>甲与乙共有 A、B，合起来有 A、B、C，因此 J = 2/3。</span></div>
+<p>这个比值称为<strong>杰卡德相似度</strong>（Jaccard）。交集是两边都出现的对象，并集是至少一边出现的对象。算并集大小时，可以把两边大小相加，再减一次交集。甲、乙的分母是 2 + 3 − 2 = 3。两个空集合时没有观察证据，本章不让这样的配对提供推荐分数。</p>
+<figure class="plate" id="compare14"><figcaption>图 1　沿着读者行或书籍列圈出证据。两边都没有出现的项目不会进入分母。每个分数都能回到原表逐格核对。</figcaption></figure>
+<p class="printcase">图 1　横看甲、乙，交集 A、B，并集 A、B、C，结果 2/3。竖看 A、D 的读者，交集丙、戊，并集甲、乙、丙、丁、戊，结果 2/5。</p>
+<details class="check"><summary>再放进一本谁也没读过的新书 E，甲与乙会变得更像吗？</summary><p>两人的交集和并集都没有 E，比例仍是 2/3。若把两边的空格也当作“意见相同”，书架上添加一万本没见过的书，两个原本毫无共同兴趣的人也可能显得极其相似。对稀疏的隐式行为表，这个陷阱尤其明显。</p></details>
+</section>
+<section id="rank"><h2><span>04</span>两种算法为什么选了不同的书</h2>
+<h3>先找两位读者替甲投票</h3>
+<p>从甲的视角看，乙的相似度为 2/3。丙只有 A 与甲相同，合并后有 A、B、D，得到 1/3。丁只重合 B，也是 1/3。戊与丙一样。规定只取最相似的两位邻居，同分按表中先后顺序，乙、丙入选。并列处理规则写出来，别人才能复现。</p>
+<p>把一位邻居对某本书的票重设为他与甲的相似度。乙读过 C，给 C 投 2/3 票。丙读过 D，给 D 投 1/3 票。先去掉甲已经读过的 A、B，剩下的书中，<strong>UserCF 选择 C</strong>。若四名邻居都参与，给 D 投票的丙、丁、戊合起来有 1 票，结果就会翻转。邻居数是需要验证的选择。</p>
+<h3>再从甲已经读过的两本书出发</h3>
+<p>对候选 C，找出读完它的人，只有乙。读过 A 的四人包含乙，因此 A 与 C 的交集有一人，并集有四人。相似度为 1/4。读过 B 的有甲、乙、丁，B 与 C 得 1/3。把两项加在一起，C 的总分为 7/12。</p>
+<p>对候选 D，读者是丙、丁、戊。与 A 重合丙、戊两人，并集覆盖五人，所以得到 2/5。与 B 只重合丁一人，并集也有五人，得到 1/5。D 的总分为 3/5。通分到 60，C 得 35/60，D 得 36/60。<strong>ItemCF 选择 D，只领先 1/60。</strong></p>
+<figure class="plate" id="shelf14">
+<p>点任一格增删一条读完记录。先把甲留在原样，改掉戊读 D 的那一格，再试把邻居增到四位。</p>
+<div id="matrix14"></div><div class="interactive cut-row"><label for="k14">最多 <output id="kv14">2</output> 位邻居</label><input id="k14" max="4" min="1" type="range" value="2"/><button id="reset14">复原</button></div>
+<div aria-live="polite" id="votes14"></div>
+<figcaption>图 2　甲始终为待推荐读者。只选择有共同读物的邻居。显示分数保留三位小数，排序用未舍入数值。没有支持证据时不强行推荐。</figcaption>
+</figure>
+<p>复原再去掉戊与 D 的记录，D 的读者就只剩丙、丁。与 A 重合一人、并集五人，与 B 重合一人、并集四人，总分 1/5 + 1/4 = 0.45。C 的两项都没变。这一次 ItemCF 也选 C。原先一条记录就能翻转排名，拿它直接宣布 D 是甲的“真正偏好”显得太急。</p>
+<p>票重相加只是此处采用的一种打分约定。多个邻居都支持同一本书时，分数可以超过 1。它没有经过购买或阅读概率校准。若两本书长期靠一两个共同读者获得高相似度，还可设置最低共同样本量，或让证据很少的相似度向较低水平收缩，再拿历史留出数据检验。</p>
+<details class="check"><summary>只看甲的点击就判断哪套算法更好吗？</summary><p>甲只看到其中一本，另一种选择的后果看不到。用历史数据比较时，应在同一截止日前建表，留出后来的行为，对同一批目标读者和同样数量的推荐位置评分。上线验证还要控制两组读者和展示条件的差异。</p></details>
+</section>
+<section id="audit"><h2><span>05</span>图上的一个点怎样从日志长出来</h2>
+<p>算法发出 C，网页可能在显示封面之前就被关掉。若只看服务端发出的推荐清单，容易把没展示的书也算进分母。所以要同时保留实际曝光记录和点击记录。为每次曝光生成一个不会与其他展示冲突的编号，让后续点击带回同一个编号。</p>
+<p>下面的小样里，时间写成实验开始后的秒数。<code>show</code> 表示展示，<code>click</code> 表示点开。两条 <code>x1</code> 展示完全相同，是采集端重传。x4 只有点击找不到展示。日志已收集到第 800 秒，所有展示都有完整的十分钟观察时间。</p>
+<table class="simple"><thead><tr><th>展示编号</th><th>展示秒数</th><th>点击秒数</th></tr></thead><tbody><tr><td>x1</td><td>10、10</td><td>20、32</td></tr><tr><td>x2</td><td>30</td><td>630</td></tr><tr><td>x3</td><td>50</td><td>无</td></tr><tr><td>x4</td><td>缺失</td><td>75</td></tr></tbody></table>
+<p>先固定时间差为 <code>[0,600)</code> 秒。两条 x1 展示去重后剩一次，两个点击都在范围内，只给一次命中。x2 的差值为 600，恰好不属于约定范围。x3 没点也要留下，x4 交给异常表。于是分母 3，分子 1。</p>
+<h3>用标准库重算一遍</h3>
+<pre><code>rows = [
+    ("show", "x1", 10), ("show", "x1", 10),
+    ("click", "x1", 20), ("click", "x1", 32),
+    ("show", "x2", 30), ("click", "x2", 630),
+    ("show", "x3", 50), ("click", "x4", 75)
+]
+shows, hit, orphan = {}, set(), set()
+for kind, key, t in rows:
+    if kind == "show":
+        if key in shows and shows[key] != t:
+            raise ValueError("同一展示编号出现冲突")
+        shows[key] = t
+for kind, key, t in rows:
+    if kind != "click":
+        continue
+    if key not in shows:
+        orphan.add(key)
+    elif 0 &lt;= t - shows[key] &lt; 600:
+        hit.add(key)
+
+print(len(shows), len(hit), sorted(orphan))
+print(len(hit) / len(shows) if shows else None)</code></pre>
+<p>在 Python 3 下运行，应先得到 <code>3 1 ['x4']</code>，再得到约 0.3333。分两遍读取，是为了让点击行先到文件也能找到展示行。把 630 改成 629，命中应增加一次。再把两条 x1 点击复制十遍，结果不变。这样一次测试边界，一次测试去重。</p>
+<p>放进数仓时，保留原始行和来源批次，先整理“一次曝光一行”的明细，再按编号匹配点击。要保留 x3，需从曝光表出发做左连接，时间条件可以写在匹配条件里。若把点击条件放在连接后的筛选中，x3 的点击时间为空，整行可能消失。若一次曝光匹配多次点击，还要收回到一行再计数。</p>
+<p>最后为每个日期、设备、版本保存两个整数，命中数与曝光数。按周汇总要先分别求和再除。若今天 1 次展示 1 次命中，明天 99 次展示 0 次命中，两天共 1/100。直接把 100% 和 0% 平均会报成 50%。</p>
+<details class="check"><summary>现在是 16:00，能否把 15:59 刚展示却没点的卡片直接当成未命中？</summary><p>它只得到一分钟机会。严格比较时等到观察期结束并给日志留出到达时间，或把这类曝光标成“观察中”。两个版本必须具有相同机会，否则刚上线的一组会因为跟踪时间短而吃亏。</p></details>
+</section>
+<section id="mix"><h2><span>06</span>解开 14% 和 24% 的矛盾</h2>
+<p>把图书馆的一千次展示按设备分开。桌面版通常在安静的长时间阅读中使用，手机版可能在通勤间隙打开。这是一种待验证的解释，眼下唯一可以确定的是表中两种设备的点击率差得很大。</p>
+<table class="simple"><thead><tr><th>设备</th><th>旧版命中 / 展示</th><th>新版命中 / 展示</th></tr></thead><tbody><tr><td>手机</td><td>80 / 800</td><td>16 / 200</td></tr><tr><td>电脑</td><td>60 / 200</td><td>224 / 800</td></tr><tr><td>合计</td><td>140 / 1000</td><td>240 / 1000</td></tr></tbody></table>
+<p>先用一张纸挡住合计行。手机从 10% 下降到 8%，电脑从 30% 下降到 28%，都下降了两个百分点。再把纸移开，总体却从 14% 升到 24%。设备负责人与总报表都算对了。</p>
+<p>把每一组的曝光总数约成 100 份。旧版里有 80 份手机、20 份电脑。新版中只剩 20 份手机，却有 80 份来自本来就更容易被点击的电脑。总体点击率是一份<strong>加权平均</strong>，各组的曝光占比就是权重。</p>
+<div class="equation"><b>旧版　0.8 × 10% + 0.2 × 30% = 14%</b><span>新版　0.2 × 8% + 0.8 × 28% = 24%</span></div>
+<figure class="plate" id="mix14">
+<div class="interactive"><div class="cut-row"><label for="old14">旧版手机 <output id="ov14">80%</output></label><input id="old14" max="100" min="0" step="5" type="range" value="80"/></div>
+<div class="cut-row"><label for="new14">新版手机 <output id="nv14">20%</output></label><input id="new14" max="100" min="0" step="5" type="range" value="20"/></div>
+<div class="actions"><button data-match="1">都用旧版结构</button><button data-match="2">各一半</button><button data-match="0">恢复原样</button></div></div>
+<div id="parts14"></div><p aria-live="polite" class="response" id="answer14"></p>
+<figcaption>图 3　每个版本都保持一千次展示。只改变手机与电脑的构成，固定各设备内的点击率。图中展示的是按既有比例推算的期望值。</figcaption></figure>
+<p>两组都按旧版构成重算，旧版仍为 14%，新版变成 0.8 × 8% + 0.2 × 28% = 12%。若让两组各一半手机一半电脑，分别是 20% 和 18%。无论把同一个手机占比定在何处，两组都会差两个百分点。</p>
+<p>这种分组内的关系在合并后反向的现象称为<strong>辛普森悖论</strong>。要看清它，关键是能展开分母，检查组间构成变化。原始总体回答“这两批实际展示各有多少被点”。采用共同构成重算回答“若保持这一种设备构成，并沿用观察到的分组率，会得到什么”。两者都没有单独证明改版造成了点击率变化。</p>
+<h3>如果明天就要决定是否上线</h3>
+<p>我会保留原始数据，暂缓根据合计行全面替换。让满足条件的读者在各设备层内随机分到旧版或新版，尽量让同一读者在观察期内保持版本一致。提前写好主要指标、观察时长和停止规则，记录页面速度、后续阅读和退出情况。若按读者分配版本，评估波动时还要考虑同一读者多次展示之间的关联。</p>
+<p>仅有一千次展示，未必就有一千位相互独立的读者。组内差两个百分点也可能来自抽样波动。需要结合各组样本量、随机化单位和不确定范围作判断。这里的重算能揭示混合比例的影响，尚不能承诺哪一版给同一位读者更好的体验。</p>
+<details class="check"><summary>从 14% 到 24%，该写提高 10% 还是 10 个百分点？</summary><p>差值是 24% − 14% = 10 个百分点。相对原来增加了 10 ÷ 14，约为 71.4%。前者直接描述两个比例相差多少，后者需要指定旧版为基准。把百分数和百分点混用会改变读者对幅度的判断。</p></details>
+</section>
+<section id="visual"><h2><span>07</span>让读者能从图回到原数</h2>
+<p>假设现在准备向馆员展示统一构成下的 20% 与 18%。用长条的长度表示点击率时，读者自然会比较两根条的长度。起点若设为 16%，可见的两段长度是 4 与 2，看起来前者足有后者两倍。可真实比值是 20 ÷ 18，约 1.11。</p>
+<figure class="plate" id="axis14">
+<div class="interactive actions"><button data-axis="0">从零开始</button><button data-axis="16">截到 16%</button><button data-axis="points">改用点图</button></div>
+<div id="axisplot14"></div><p aria-live="polite" class="response" id="axisnote14"></p>
+<figcaption>图 4　两次点击率固定为 20%、18%。用同一个比例尺读数，再观察哪种表示会诱导读者把长度比当成真实比值。</figcaption></figure>
+<p>比较类别大小时，优先选择共用零起点的条形图。若只想看两个点相差多少，可以用明确标出刻度范围的点图，直接写出差两个百分点。图例只有颜色，打印成灰度可能失去意义，最好把版本名和数值贴在系列旁边。</p>
+<h3>先说要读者做哪一个比较</h3>
+<ul>
+<li>问“周三什么时候突然变差”，用同一时间尺度上的折线。数据采集掉线的区间标为缺测并断开，不能连成一段平滑曲线或自动填成零。</li>
+<li>问“哪个入口命中更多”，用按数值排序的横条，保留真实次数。若入口大小差异大，另列曝光和点击率，避免把客流多当成效率高。</li>
+<li>问“阅读时长通常是多少，有多少极端长会话”，用直方图显示区间频数。改变分组宽度可能让峰形变化，给出单位和边界，并核对长尾会话是否来自页面挂起。</li>
+<li>问“加载越慢是否越少人点”，每个可比单元用点表示横轴加载时间与纵轴点击率，注明样本量。设备性能、网络和读者构成可能共同影响两轴，图上的关联仍需进一步验证。</li>
+</ul>
+<p>从原始日志到一张图，先保留来源和采集时间，再检查字段、去重并聚合，随后把数值映射成位置、长度和颜色。发布前自己从图挑一点，回查它的分子、分母、筛选条件和时间区间。交互筛选改变分母时，标题和单位也应一同变化。</p>
+<details class="check"><summary>某天折线突然降到零，如何区分“没人点”和“没有数据”？</summary><p>先查有效曝光是否大于零，再看点击通道是否正常、观察期是否已到。如果有曝光且点击采集完整、确实没有命中，点击率才为零。分母为零或采集不完整时标成无有效数据，并保留原因。</p></details>
+</section>
+<section id="fields"><h2><span>08</span>换一个行业，先换掉分母</h2>
+<p>如果把曝光换成包裹，把命中换成准时送达，马上能写出一个准时率。然而凌晨揽收的包裹到中午还没到，算超时吗？先比较承诺时限和观察时刻。图书馆的十分钟观察期，在物流里变成每一单自己的时限。</p>
+<h3>从物流明细到城市地图</h3>
+<p>一件包裹从揽收到分拨、运输、派送，可能有十几行扫描记录。要预测下一小时分拨站工作量，按进入分拨站的有效扫描事件计数。要比较快递准时率，先整理成每个运单一行，保留承诺送达、首次有效签收和取消状态。扫描次数多未必代表包裹多。这一步与点击日志中的“一个展示只能给一次命中”相通。</p>
+<p>东区到期 1,000 件有 40 件超时，西区到期 100 件有 10 件超时。东区超时件更多，西区超时率 10% 高于东区 4%。若要决定临时补派多少人，先看到期件和积压件数量。若想比较服务稳定程度，先看超时率、时限标准和样本数。把两种数字画在同一幅没有单位说明的深浅地图上，很容易派错人。</p>
+<h3>同样问三句，事件是什么，哪些对象有机会，哪里会漏记</h3>
+<table class="simple"><thead><tr><th>应用</th><th>可以核对的比较</th><th>需要保留的条件</th></tr></thead><tbody>
+<tr><td>互联网与零售</td><td>推荐曝光后成交的比例</td><td>库存、促销、退款和观察期</td></tr>
+<tr><td>生物医学</td><td>不同观察点按期报送的记录占比</td><td>应报点数、缺报和采集范围</td></tr>
+<tr><td>城市交通</td><td>路段在相邻时段的通行速度</td><td>方向、距离、探测器是否离线</td></tr>
+<tr><td>金融服务</td><td>已复核告警中成立的比例</td><td>未完成复核的告警另列</td></tr>
+<tr><td>通信与能源</td><td>各时段掉线率、每户用电变化</td><td>活跃连接数、抄表周期</td></tr>
+<tr><td>汽车与物流</td><td>每万公里的维修事件数</td><td>行驶里程、车龄和用途</td></tr>
+<tr><td>餐饮供应链</td><td>售出份数与备货份数的关系</td><td>售罄时刻、浪费量和缺货时长</td></tr>
+<tr><td>体育与影视</td><td>每分钟有效动作、每次开播的完播率</td><td>上场时间、片长和自动播放</td></tr>
+<tr><td>公共服务</td><td>按期办结的申请占已到期申请的比例</td><td>重复提交、撤回与服务范围</td></tr>
+</tbody></table>
+<p>看完表，回到图书馆的阅读记录。能给候选排序，不代表需要长期保留每位读者的完整轨迹。开发练习可用合成数据，正式分析只取任务所需字段，限制查阅范围并设定保留期限。发布分组图还要检查过小的群体是否能被反推出个人。去掉名字后，少见的时间与行为组合仍可能指向某个人。</p>
+<details class="check"><summary>一家店中午十二点卖光了 80 份，另一家卖出 90 份还剩 10 份。能说第二家需求更高吗？</summary><p>只能说后者卖出更多。第一家的销售受到库存上限约束，缺货后想买但没买到的人没有出现在订单里。可以补查售罄时段、未满足请求，或做合适的补货试验。这与没有曝光就观察不到点击是同一类问题。</p></details>
+</section>
+<section id="scale"><h2><span>09</span>馆藏扩大后，怎样保留这张手算表的含义</h2>
+<p>读者有一百万，馆藏有十万本。如果把每个交叉格都存一遍，格子数就是一千亿。即便每格只占一字节，也要约一百 GB，尚未计算索引。若平均每位读者只有十条读完记录，真正有证据的交叉项只有一千万条，占万分之一。这种大量位置没有观察值的表，称为稀疏矩阵。</p>
+<p>实际计算可以只保留有记录的“读者、书”对。先以读者为键收集他读过的不同书。甲贡献一对 A、B。乙有三本书，贡献 A、B 和 A、C 以及 B、C 三对。把每对书的顺序固定，按书对分组相加，就能得到有多少人同时读过两本书。再分别计算每本书有多少不同读者。</p>
+<div class="equation"><b>两书并集人数 = A 的人数 + D 的人数 − 同读人数</b><span>原表中 A 有 4 人、D 有 3 人，同读 2 人，故并集 5 人，相似度 2/5。</span></div>
+<p>这时才看出，原来竖着比较两列需要的数字，都能从几次分组统计中取到。上线时可提前为每本书保存若干相近书。甲刚读完 A，查询服务先拿 A 的相近书，再与甲的其他历史合并，省去临时扫描全馆读者的成本。</p>
+<details class="check"><summary>有人读完了 100 本书，他会贡献多少个不同的无序书对？</summary><p>第一本可与其余 99 本组合，第二本再与后面 98 本组合，直到最后一对。总数是 100 × 99 ÷ 2 = 4,950。即使原始交叉表很稀疏，少数阅读量特别大的人也可能制造很多中间数据。若为控制计算只取近期历史，应把新规则写入模型说明，并重新验证结果。</p></details>
+</section>
+<section id="practice"><h2><span>10</span>独立练习</h2>
+<article class="problem" id="task-14-1"><h3>1. 找一处不能用零填的地方</h3><p>某日入库五本新书，所有读者在对应五列都是 0。有同学说“这些书获得了全馆一致差评”。解释两种造成这些零的情况，并设计一条可验证的冷启动方案。</p><details><summary>查看推导与自查</summary><p>读者可能根本没有见到新书，也可能见到但尚未读完。零只表示没有读完证据。按主题匹配候选并给部分合适读者一个探索位置，记录实际展示、打开与后续阅读。待相同观察期结束后，对照旧候选的效果与主题覆盖。缺少曝光时，单看读完次数无法公平比较。</p></details></article>
+<article class="problem" id="task-14-2"><h3>2. 改用三位邻居</h3><p>恢复图 2 原表，选三位邻居，同分按表中顺序。C 与 D 分别有多少票？再让第四位也加入，谁会改变胜负？</p><details><summary>查看推导与自查</summary><p>乙、丙、丁入选。乙给 C 的 2/3，与丙、丁给 D 的 1/3 + 1/3 相等。这时不能凭空说某本书有更高分，可规定并列或用另外一条已公开的次级规则。戊加入后，D 增至 1，C 仍为 2/3。改变邻居数量会改变结果，即使原始数据一格也没动。</p></details></article>
+<article class="problem" id="task-14-3"><h3>3. 检查竖着相加的每一个分母</h3><p>若新读者己只读过 C，其他记录保持原状，仍对甲做基于物品的推荐。求 C、D 的新分数。C 多了一位读者，分数会更高吗？</p><details><summary>查看推导与自查</summary><p>C 的集合变成 {乙, 己}。它与 A 的交集仍只一人，并集变五人。与 B 的交集也只一人，并集变四人。所以 C 得 1/5 + 1/4 = 0.45。D 与 A、B 的关系没有变，仍为 3/5。增加的是一位没有同时读过 A、B 的读者，扩大了并集，未增加共同证据。</p></details></article>
+<article class="problem" id="task-14-4"><h3>4. 找回被连接操作抹掉的分母</h3><p>一组有 80 个不同曝光编号，12 个被点过，其中 3 个各点两次，其余各点一次。所有点击均在窗口内。若只保留能匹配的曝光与点击明细，有多少行？正确的点击率是多少？</p><details><summary>查看推导与自查</summary><p>匹配明细有 3 × 2 + 9 = 15 行，只有 12 个不同曝光编号。68 个从未点击的曝光已经不见。正确比例为 12 ÷ 80 = 15%。用 15 除以 80 仍会重算重复点击。先保留全部有效曝光，再给每个编号写一个是否命中的标记。</p></details></article>
+<article class="problem" id="task-14-5"><h3>5. 共同构成能否抹平差异</h3><p>仍用手机旧 10%、新 8%，电脑旧 30%、新 28%。两版都按 65% 手机、35% 电脑重算。一位同事说，只要挑对共同手机占比，总能让新版更高。你怎样用一行式子检验？</p><details><summary>查看推导与自查</summary><p>旧版为 6.5% + 10.5% = 17%，新版为 5.2% + 9.8% = 15%。共同手机占比记作 p。旧减新等于 p × 2 个百分点 + (1 − p) × 2 个百分点，始终是 2 个百分点。开篇发生反转的关键正是两组使用了不同的权重。</p></details></article>
+<article class="problem" id="task-14-6"><h3>6. 为配送日报设计两幅图</h3><p>有十二个区的到期件数、超时件数与近七日记录。调度员要找工作量最大的区，运营人员要找服务恶化的区。昨天某一区的扫描系统中断三小时。为两人分别选图，写出缺失标记和复核动作。</p><details><summary>查看推导与自查</summary><p>调度看按区排序的待处理件或到期件横条，从零开始，注明件数。只有到期件时应标明它是工作量的近似，不能冒充当前积压。运营看按区分开的日超时率折线，同时列到期分母。中断时段标成数据不全，回查设备、日志到达与补发，再按运单去重。数据补齐前别把断线造成的低数解释成服务好转。</p></details></article>
+</section>
+<section id="references"><h2><span>11</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 14 章，印刷页 276–296。</p><h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频用其他数据集演示清洗、聚合和画图。推荐模型为本书的独立案例。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1UeE7zZEC3/?p=1&amp;t=49">P1　00:49</a></td><td>旁例 · 统计结果怎样画图</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1xaL4zgE6F/?p=1&amp;t=8">P1　00:08</a></td><td>提取访问日志中的有效字段</td></tr><tr><td><a href="https://www.bilibili.com/video/BV15CVMzAEqX/?p=1&amp;t=24">P1　00:24</a></td><td>从原始日志解析并写入列式文件</td></tr><tr><td><a href="https://www.bilibili.com/video/BV191VJz8EW9/?p=1&amp;t=276">P1　04:36</a></td><td>对明细做分组统计</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1z1VqzWEq4/?p=1&amp;t=7">P1　00:07</a></td><td>怎样向使用者展示结果</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://developers.google.com/machine-learning/recommendation/collaborative/basics">协同过滤</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="13.html"><small>上一章</small>图计算与 Pregel</a><a href="15.html"><small>下一章</small>电商数据分析实战 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html" aria-current="page"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="14.js?v=2"></script>
+</body></html>

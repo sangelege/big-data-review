@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="书店昨晚结账，已付款的商品合计 128 元。今天早上，店长请你按图书类别汇总。你给销售明细补上类别，把各类小计相加，竟然得到 218 元。收银记录没有改过。多出来的 90 元，是在哪一步出现的？">
+<title>数据仓库 Hive 与 Impala · 昨天卖了 128 元，报表怎么多出 90 元 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="09.css?v=2">
+</head>
+<body data-chapter="9" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 9 章　数据仓库 Hive 与 Impala</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 9 章　数据仓库</a>
+<a href="#grain"><i>01</i><span>先把一张小票摊开</span></a>
+<a href="#warehouse"><i>02</i><span>书店为什么还需要一套仓库</span></a>
+<a href="#metastore"><i>03</i><span>Hive 怎样把表名翻译成文件</span></a>
+<a href="#create"><i>04</i><span>用五行数据建一张表</span></a>
+<a href="#partition"><i>05</i><span>一天的数据为什么扫了整个月</span></a>
+<a href="#join"><i>06</i><span>多出来的 90 元在哪里</span></a>
+<a href="#rerun"><i>07</i><span>同一批数据再跑一遍</span></a>
+<a href="#plan"><i>08</i><span>把 SQL 摊成多台机器的工作</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 9 章　/　数据仓库 Hive 与 Impala</p><h1>昨天卖了 128 元，报表怎么多出 90 元</h1><p class="lead">书店昨晚结账，已付款的商品合计 128 元。今天早上，店长请你按图书类别汇总。你给销售明细补上类别，把各类小计相加，竟然得到 218 元。收银记录没有改过。多出来的 90 元，是在哪一步出现的？</p></div>
+<section id="grain">
+<h2><span>01</span>先把一张小票摊开</h2>
+<p>不急着看程序。先从收银系统取出 4 月 1 日的全部明细。每行都有订单号、行号、书号、数量、成交单价和订单状态。本例只有一家门店，金额用整数元表示，没有折扣、退货和运费。“昨日销售额”专指当天已付款的商品金额。</p>
+<figure><table class="simple"><thead><tr><th>订单与行号</th><th>书号</th><th>数量</th><th>单价</th><th>状态</th></tr></thead><tbody>
+<tr><td>101 / 1</td><td>B1</td><td>2</td><td>30</td><td>已付</td></tr>
+<tr><td>101 / 2</td><td>B2</td><td>1</td><td>18</td><td>已付</td></tr>
+<tr><td>102 / 1</td><td>B1</td><td>1</td><td>30</td><td>已付</td></tr>
+<tr><td>103 / 1</td><td>B3</td><td>5</td><td>10</td><td>取消</td></tr>
+<tr><td>104 / 1</td><td>B3</td><td>2</td><td>10</td><td>已付</td></tr>
+</tbody></table><figcaption>表 1　一行表示一张订单中的一条商品明细。101 号小票出现两次，行号不同。</figcaption></figure>
+<p>先划去取消的 103，再把每一行的数量乘成交单价，得到 60、18、30、20。把纸折起来，你应该还能回答以下四个问题。</p>
+<ul>
+<li>已付订单有几张？101、102、104，共 <strong>3 张</strong>。一张小票出现两次只数一张。</li>
+<li>已付明细有几条？订单 101 有两条，另外各一条，共 <strong>4 条</strong>。</li>
+<li>书卖出了几本？2 + 1 + 1 + 2，共 <strong>6 本</strong>。</li>
+<li>销售额是多少？60 + 18 + 30 + 20，共 <strong>128 元</strong>。</li>
+</ul>
+<p>“一行代表一件什么事”叫作一张表的<strong>粒度</strong>。表 1 的粒度是订单明细。订单号可以重复，同一订单中的行号却各不相同。两列合起来才足以唯一识别本例的一条明细。若不同门店独立编号，还得把门店编号加进来。</p>
+<h3>把一次计算翻译成 SQL</h3>
+<p>SQL 是向数据库描述所需结果的语言。先从 <code>FROM</code> 找源表，从 <code>WHERE</code> 看哪些行留下，再看 <code>SELECT</code> 怎样统计。先假定明细表已经建好，后面会亲手创建它。</p>
+<pre><code>SELECT COUNT(DISTINCT order_id) AS orders_n,
+       COUNT(*) AS lines_n,
+       SUM(qty) AS copies_n,
+       SUM(qty * price) AS sales
+FROM sales_line
+WHERE dt = '2026-04-01' AND state = 'paid';</code></pre>
+<p><code>COUNT(*)</code> 统计通过筛选的行数。<code>DISTINCT</code> 表示先排除重复的订单编号。<code>SUM</code> 把每行算出的结果累加起来。<code>AS</code> 后面的名字方便给结果列加标题。用表 1 检查这一行结果应为 <code>3, 4, 6, 128</code>。</p>
+<details class="check"><summary>客单价和每本平均成交价分别怎么求？</summary><p>每张订单平均花了 128 ÷ 3，约 42.67 元。每本书平均卖了 128 ÷ 6，约 21.33 元。拿销售额除以四条明细会得到 32 元，那是一条商品明细的平均金额。分母要和问题里的单位对应。</p></details>
+</section>
+<section id="warehouse">
+<h2><span>02</span>书店为什么还需要一套仓库</h2>
+<p>收银员在意的是“这笔付款能不能马上完成，库存能不能准确扣掉”。每次通常只读写少量记录，要求相关修改共同生效。这类在线事务处理称为 <strong>OLTP</strong>。店长的问题是“过去三年，科技类图书在哪些月份卖得多”。这样的在线分析处理称为 <strong>OLAP</strong>，经常需要跨很长时间、读大量记录、按类别汇总。</p>
+<p>把三年的销售记录都交给收银库临时扫描，可能让正在付款的人排队。收银表也未必保留过去每一次分类变更。可以把销售、图书目录和门店数据定期取到另一个地方，统一格式，保留历史，专供分析使用。这就是<strong>数据仓库</strong>的用途。</p>
+<p>沿着一笔单号 101 的记录追下去，会碰见几次不同的整理。把来源数据取出叫抽取，统一日期、编码和业务含义叫转换，写到目标叫加载。按英文首字母合称 <strong>ETL</strong>。也可以先把原始数据装入仓库，再利用仓库的计算能力转换。</p>
+<figure><table class="simple"><thead><tr><th>常见分层</th><th>这层保留什么</th><th>出错后能查什么</th></tr></thead><tbody>
+<tr><td>原始层 ODS</td><td>来源交来的小票记录和批次号</td><td>101 当初到底发来几行</td></tr>
+<tr><td>明细层 DWD</td><td>统一字段和状态后的商品行</td><td>重复投递有没有被误当成新销售</td></tr>
+<tr><td>汇总层 DWS</td><td>每天每种书的销量和金额</td><td>B1 的两条金额是否合为 90</td></tr>
+<tr><td>应用层 ADS</td><td>日报所需的类别小计等结果</td><td>展示时有没有重复汇总</td></tr>
+</tbody></table><figcaption>表 2　这是常见分工，层名可以变化。每多做一次汇总，都要想清楚丢掉了哪些细节。</figcaption></figure>
+<p>销售明细记录实际发生的业务，可以作为<strong>事实表</strong>。图书目录用书号说明书名和分类，可以作为<strong>维度表</strong>。销量、金额是可以计算的度量，日期、类别则提供观察它们的角度。若明天图书涨价，昨天的销售额仍要用成交时留在事实表里的单价。</p>
+<h3>只留一张日报有什么代价</h3>
+<p>若只保留每天每种书的销售额，就可以跨书号加出总金额。但订单 101 同时买过 B1 和 B2，按书号统计的订单数各自都包含 101。汇总之后若已经丢掉订单编号，简单相加就多算了一张。遇到新问题时，需要能回到更细的数据层。</p>
+<details class="check"><summary>原始系统把状态写作 Y，另一门店把已发货也写作 Y，能直接合并作“已支付”吗？</summary><p>先核对来源字段的业务含义和记录所处的流程。第二家门店可能允许货到付款，发货与付款不等价。保留原始状态和来源标识，分别建立映射规则。无法确认时单独列为待核对，不能默默算入已付。</p></details>
+</section>
+<section id="metastore">
+<h2><span>03</span>Hive 怎样把表名翻译成文件</h2>
+<p>把表 1 的五行存成文本。第一行写成 <code>101|1|B1|2|30|paid</code>，符号 <code>|</code> 分隔字段。你知道第四格是数量，第五格是单价。文件系统只知道文件路径和字节。要让另一个程序看懂上面的 SQL，必须告诉它每格的含义。</p>
+<p><strong>Apache Hive</strong> 提供在大规模存储之上用类似 SQL 的语言组织和查询数据的能力，这种语言常叫 HiveQL。它需要一份关于数据的说明。表叫什么、有哪些列、列的顺序和类型、用什么格式解释文件、每个分区在哪里，这些都属于<strong>元数据</strong>。</p>
+<figure><table class="simple"><thead><tr><th>层次</th><th>本例中的对应物</th></tr></thead><tbody>
+<tr><td>查询使用的名字</td><td><code>book_lab.sales_line</code></td></tr>
+<tr><td>元数据条目</td><td>6 个普通字段，分隔符为 |，按 dt 分区</td></tr>
+<tr><td>一个分区的位置</td><td><code>…/sales_line/dt=2026-04-01/</code></td></tr>
+<tr><td>文件里的记录</td><td><code>101|1|B1|2|30|paid</code></td></tr>
+</tbody></table><figcaption>图 1　由逻辑表一路找到一行字节。路径是常见组织示意，表或分区也可以声明其他位置。</figcaption></figure>
+<p><strong>Hive Metastore</strong> 负责管理这类信息。它可以把目录记录保存在关系数据库中，真正的销售明细则保存在 HDFS 等存储里。你在目录里查到一个分区，不等于其中的数据文件一定存在。反过来，手工把一个新目录复制到存储中，目录服务也未必已经登记它。</p>
+<p>读文件时，还要把字节拆成能计算的对象。写文件时，再把对象变回存储格式。这对动作称为反序列化和序列化，承担相应工作的组件常写作 <strong>SerDe</strong>。如果定义表时把竖线误写成逗号，原来一行的六格可能被尝试当作一个字段读取，后续字段读成空值或产生错误。应先排查格式，不能直接把金额缺失解释为没有销售。</p>
+<h3>一条语句发出后</h3>
+<ol>
+<li>用户通过命令行或应用提交 SQL。使用远程客户端时，通常由 HiveServer2 一类服务接收连接和请求。</li>
+<li>驱动程序负责组织查询。编译阶段识别语法，再结合元数据核对表和列。把 <code>qty</code> 错写成不存在的 <code>quantity</code>，在这里就可能被发现。</li>
+<li>优化阶段考虑哪些分区可以排除、哪些列需要读取、能否提前筛选。执行计划描述各个计算步骤以及它们之间的数据流。</li>
+<li>执行引擎调度任务读文件、交换中间结果、汇总，最后把结果交给请求者，或按指令写进目标表。</li>
+</ol>
+<aside class="margin"><b>读经典架构图</b>经典教材常画成 HiveQL 转换为一个或多个 MapReduce 作业。实际环境还可能使用 Tez 等引擎，简单查询甚至不必启动完整的分布式作业。阅读时可以对照<a href="https://hive.apache.org/development/designdocs/design/">Hive 的查询处理设计</a>，把解释语句和执行计算分开。</aside>
+<details class="check"><summary>在 Metastore 的后端数据库里找不到订单 101，这就说明明细丢了吗？</summary><p>先查元数据中的表定义和分区位置，再去对应存储查文件，最后用正确格式解析记录。目录后端通常存放描述信息，明细行要从实际数据文件里读取。</p></details>
+</section>
+<section id="create">
+<h2><span>04</span>用五行数据建一张表</h2>
+<p>以下实验面向已配置好的 Hive 测试环境，使用普通、非事务的外部文本表。只在自己的空实验库中练习。没有集群也可以按表 1 手算，后面的装载与连接实验都能直接操作。</p>
+<h3>第一步　准备没有标题行的文件</h3>
+<p>把以下五行保存为文本 <code>apr01.txt</code>，分隔符用英文竖线。日期将由分区提供，不在每一行末尾再写一遍。</p>
+<pre><code>101|1|B1|2|30|paid
+101|2|B2|1|18|paid
+102|1|B1|1|30|paid
+103|1|B3|5|10|cancelled
+104|1|B3|2|10|paid</code></pre>
+<h3>第二步　用表结构解释每个字段</h3>
+<pre><code>CREATE DATABASE IF NOT EXISTS book_lab;
+USE book_lab;
+SHOW TABLES;
+
+CREATE EXTERNAL TABLE sales_line (
+  order_id BIGINT,
+  line_no INT,
+  book_id STRING,
+  qty INT,
+  price DECIMAL(10,2),
+  state STRING
+)
+PARTITIONED BY (dt STRING)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY '|'
+STORED AS TEXTFILE;
+
+DESCRIBE FORMATTED sales_line;</code></pre>
+<p>先创建或选中一个独立数据库，再检查有无同名表。若表已经存在，停下核对字段和位置，换个新名字继续也可以。<code>IF NOT EXISTS</code> 只能在已有对象上跳过创建，不会帮你修复原来的定义。<code>DESCRIBE FORMATTED</code> 用来核实实际的字段、位置和文件格式。</p>
+<p>订单号用容量较大的整数 <code>BIGINT</code>，数量用 <code>INT</code>。书号包含字母，选 <code>STRING</code>。单价用 <code>DECIMAL(10,2)</code>，总共允许十位十进制数字，其中小数占两位。金额也可以约定以整数分存储。用二进制浮点数 <code>FLOAT</code> 表示某些十进制小数会有舍入误差，核账时尤其要留意。</p>
+<p>其他常见类型中，<code>TINYINT</code> 是较小的有符号整数，<code>BINARY</code> 存原始字节。一条记录内部还可以含有 <code>ARRAY</code> 数组、<code>MAP</code> 键值映射或 <code>STRUCT</code> 结构。本实验保持每行一种商品，方便按数量、价格单独计算。</p>
+<h3>第三步　装入数据再核对</h3>
+<pre><code>LOAD DATA LOCAL INPATH '/tmp/apr01.txt'
+INTO TABLE sales_line
+PARTITION (dt='2026-04-01');
+
+SHOW PARTITIONS sales_line;
+SELECT * FROM sales_line
+WHERE dt = '2026-04-01'
+ORDER BY order_id, line_no;</code></pre>
+<p>路径要换成实际可读的文件路径。<code>LOCAL</code> 指执行该装载操作的 Hive 环境可见的本地文件系统。若通过远程服务提交，不要假设它能直接看到自己笔记本的下载目录。未写 LOCAL 时，通常从配置的文件系统路径装载，文件还可能被移动。实验请保留独立原件。</p>
+<p>检查第二条明细的行号为 2，书号是 B2，金额字段解析成 18.00。再运行本章开头的 SQL，验证四个数。若只查到五行却读不到正确的字段，先回去看分隔符和字段顺序。</p>
+<aside class="margin"><b>谁管理底层文件</b>托管表一般由 Hive 管理数据和元数据的生命周期。外部表通常把数据文件留给外部管理，删除表定义时一般保留数据。实际还会受到清理属性、版本和平台策略影响。两种类型都能执行会改变文件的写操作，不能把“外部表”当成误覆盖保护。</aside>
+<details class="check"><summary>文件明明只有六格，查询结果为什么能看到第七列 dt？</summary><p>我们把日期写在分区声明和装载语句中。读这一分区时，系统知道这一批文件对应哪个日期，于是能把它作为一列提供给查询。若把 4 月 2 日的文件错装到 4 月 1 日分区，行里的六个普通字段未必能揭露这个错误。</p></details>
+</section>
+<section id="partition">
+<h2><span>05</span>一天的数据为什么扫了整个月</h2>
+<p>假设书店慢慢扩大，每天的明细文件已有 120 MiB。按天建立分区以后，4 月的 30 天就对应 30 组文件。查 4 月 1 日的销售额，如果执行前能根据分区信息排除其他日期，就只需要处理一天的文件。这叫<strong>分区裁剪</strong>。</p>
+<pre><code>SELECT SUM(qty * price)
+FROM sales_line
+WHERE dt = '2026-04-01'
+  AND state = 'paid';</code></pre>
+<p>两条条件的作用不同。<code>dt</code> 是分区键，可以先定位到日期目录。<code>state</code> 是文件中的普通字段，对这里的纯文本表，通常还要打开所选文件并解析记录，才能知道哪些行已付款。</p>
+<figure class="plate" id="wh-days">
+<div class="interactive">
+<div class="cut-row"><label for="wh-span">取月初 <output id="wh-d">1</output> 天</label><input id="wh-span" max="30" min="1" type="range" value="1"/></div>
+<div class="actions"><label><input checked="" data-wh-prune="" type="checkbox"/> 可以按日期裁剪</label><label><input data-wh-col="" type="checkbox"/> 换成列式文件</label><button class="quiet" data-wh-reset="" type="button">复原</button></div>
+<div aria-hidden="true" data-wh-files=""></div>
+<p class="response" data-wh-cost="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>30 天全读文本     30 × 120 = 3600 MiB
+裁剪到 1 天        1 × 120 =  120 MiB
+再仅读取需要的列   1 ×  36 =   36 MiB</code></pre></div>
+<figcaption>图 2　每格代表一天的文件，绿色表示需要访问。假设列式文件中三列合计占 36 MiB，其余列共 84 MiB。数字只用于估算读取量，忽略缓存、压缩和额外元数据。</figcaption>
+</figure>
+<p>把天数调到 3，在不裁剪时，读取量为 3,600 MiB。能裁剪时为 360 MiB。若再改成按列组织的文件，如 Parquet，读取所需的支付状态、数量和单价三列，在图示假设下只需 3 × 36 = 108 MiB。前一次优化排除了无关的日期，后一次避开了无关的字段。实际文件还可能利用统计信息跳过部分数据。</p>
+<h3>给每张订单都建一个分区会更快吗</h3>
+<p>每天十万张订单，一个月就是三百万个分区。查一天销售额仍得遍历许多小目录和文件。回想 HDFS 的小文件问题，管理、打开和安排任务的代价可能超过读内容本身。合适的分区键应当常出现在筛选条件中，并让每个分区保持合理的数据量。</p>
+<p>另一种组织办法叫<strong>分桶</strong>。比如把订单号交给约定的散列规则，按结果放进固定数量的桶。日期分区可以告诉你哪些天不用读，分桶则在每组数据内部继续组织记录。只有当文件实际按相应规则写入、查询引擎也能利用它时，才有机会减少工作量。</p>
+<p>实际排查先用 <code>EXPLAIN</code> 查看执行计划，再对照作业统计里的读取字节、文件数和分区数。输出结果只有一行，不能说明只读了一行。旧资料还提到 Hive 专门的索引功能，Hive 3.0 已移除那套旧机制，分区、文件统计和存储格式依然重要。</p>
+<details class="check"><summary>只在原来的文本表上写 SELECT price，能直接套用图中的 36 MiB 吗？</summary><p>不行。文本里的几个字段在每行中接着写，通常要扫描所选文件才能定位价格字段。图中的 36 MiB 对应另一种文件布局里三列合计所占的字节。查询结果列变少与物理读取量下降需要分别验证。</p></details>
+</section>
+<section id="join">
+<h2><span>06</span>多出来的 90 元在哪里</h2>
+<p>现在给每一条已付明细补上类别。图书目录 <code>book_dim</code> 有两列，书号 <code>book_id</code> 和类别 <code>category</code>。原先一行一个书号，后来两位编辑先后提交了 B1 的分类，旧记录忘了撤掉。</p>
+<pre><code>书号    类别
+B1      文学
+B1      随笔
+B2      科技
+B3      艺术</code></pre>
+<p>下面的 <code>JOIN</code> 称为连接。给明细表取简写 <code>f</code>，目录表取简写 <code>d</code>。对每条明细，找出所有满足 <code>ON</code> 条件的目录行，每匹配一行就产生一条组合记录。这里使用内连接，完全匹配不到的明细不会出现在结果里。</p>
+<pre><code>SELECT d.category, SUM(f.qty * f.price) AS sales
+FROM sales_line f
+JOIN book_dim d ON f.book_id = d.book_id
+WHERE f.dt = '2026-04-01' AND f.state = 'paid'
+GROUP BY d.category;</code></pre>
+<p><code>GROUP BY</code> 把组合结果按类别放在一起，每组单独算一次 <code>SUM</code>。先沿着两条 B1 明细看，第一条 60 元既找到文学，又找到随笔。第二条 30 元也各找到一次。它们总共对类别合计贡献了 180 元。</p>
+<figure class="plate" id="wh-join">
+<div class="interactive">
+<div class="actions"><label><input checked="" data-wh-dup="" type="checkbox"/> B1 多一个类别</label><label><input data-wh-miss="" type="checkbox"/> B3 缺少类别</label></div>
+<div class="actions"><label>连接方式 <select data-wh-mode=""><option value="inner">内连接</option><option value="left">左连接</option></select></label><button data-wh-clean="" type="button">修正目录</button><button class="quiet" data-wh-replay="" type="button">重现问题</button></div>
+<div data-wh-detail=""></div>
+<p class="response" data-wh-lines="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>明细       匹配项        对合计的贡献
+101 / 1    文学、随笔       60 × 2
+101 / 2    科技             18 × 1
+102 / 1    文学、随笔       30 × 2
+104 / 1    艺术             20 × 1</code></pre></div>
+<figcaption>图 3　每一行都用同一张原始小票作证。点“修正目录”消除重复，再单独让 B3 缺失，比较两种连接的表现。左连接把无匹配的记录归在“未分类”。</figcaption>
+</figure>
+<div class="equation"><b>连接后合计 = 60 × 2 + 18 + 30 × 2 + 20 = 218</b><span>多出的 90 元，正好是两条 B1 销售额的和</span></div>
+<h3>找到证据，才决定怎么修</h3>
+<p>先查目录中哪些书号出现了多次。<code>WHERE</code> 在分组前选行，<code>HAVING</code> 在分组后选组。这里要的是行数超过一的组。</p>
+<pre><code>SELECT book_id, COUNT(*) AS n
+FROM book_dim
+GROUP BY book_id
+HAVING COUNT(*) &gt; 1;</code></pre>
+<p>在当前例子里，这条语句返回 B1 和 2。要进一步查某条销售明细究竟匹配了几次，可以先保留所有左边明细，再只数右边实际匹配到的书号。</p>
+<pre><code>SELECT f.order_id, f.line_no, COUNT(d.book_id) AS hits
+FROM sales_line f
+LEFT JOIN book_dim d ON f.book_id = d.book_id
+WHERE f.dt = '2026-04-01' AND f.state = 'paid'
+GROUP BY f.order_id, f.line_no
+HAVING COUNT(d.book_id) &lt;&gt; 1;</code></pre>
+<p>左连接在没有匹配时也保留一行，右边字段填 <code>NULL</code>，它表示值缺失。<code>COUNT(*)</code> 会把保留的行算进去，<code>COUNT(d.book_id)</code> 只数非空的右表书号，所以能发现零匹配。这里假设已经单独检查过事实表的明细键唯一。</p>
+<p>若两条分类是历史版本，补上“成交时刻在该分类的有效区间内”的约束，并检查时间区间是否重叠。若业务允许一本书归入多个类别，则先与店长约定主分类或分摊权重。给一条 60 元明细分给两类各 30 元，合计仍是 60 元。若确实要求每类都计足 60 元，就要声明各类不可以直接加成总销售额。</p>
+<details class="check"><summary>把 SUM 改成 SUM(DISTINCT 金额) 可以一劳永逸吗？</summary><p>不能。再来一张也卖了 30 元的真实小票，两张不同小票上的金额相同，按金额去重会抹掉一笔有效销售。要验证的是每条明细与目录之间的匹配关系。若错误已经发生在分组之前，最后一行总额很难告诉你究竟重复了谁。</p></details>
+</section>
+<section id="rerun">
+<h2><span>07</span>同一批数据再跑一遍</h2>
+<p>凌晨作业已经把 4 月 1 日的小计写出，通知环节却超时了。值班同学再点一次运行。第二天看到 256 元，比收银结果正好多一倍。上一次是补类别时多出了两条组合记录，这一次得先检查<strong>写入目标的方式</strong>。</p>
+<p>先认清四种常见写法。第一组从已有文件装载，第二组把查询结果写进目标。下面每对语句是供比较的两种选择，假定使用独立的普通非事务实验表，阅读时不要把它们串成一次执行。</p>
+<pre><code>LOAD DATA LOCAL INPATH '/tmp/new.txt'
+INTO TABLE demo;
+
+LOAD DATA LOCAL INPATH '/tmp/new.txt'
+OVERWRITE INTO TABLE demo;</code></pre>
+<p>第一句把数据加入已有内容。第二句虽然也出现 <code>INTO</code>，前面的 <code>OVERWRITE</code> 已经表达覆盖。传统的 LOAD 主要负责文件装载，不能指望它自动检查重复业务行。Hive 3 起，部分装载还可能被改写为查询插入。</p>
+<pre><code>INSERT INTO TABLE paid_line PARTITION (dt='2026-04-01')
+SELECT order_id, line_no, book_id, qty, price
+FROM sales_line
+WHERE dt='2026-04-01' AND state='paid';
+
+INSERT OVERWRITE TABLE paid_line PARTITION (dt='2026-04-01')
+SELECT order_id, line_no, book_id, qty, price
+FROM sales_line
+WHERE dt='2026-04-01' AND state='paid';</code></pre>
+<p>假定 <code>paid_line</code> 有查询所列的五个普通字段，并按 <code>dt</code> 分区。右边的日期条件控制从源表读什么，左边目标上的日期控制写到哪里。两个日期哪怕只错一个字符，都可能把昨天的正确内容写到今天。</p>
+<figure class="plate" id="wh-write">
+<div class="interactive">
+<div data-wh-dest=""></div>
+<div class="actions"><label>写到 <select data-wh-target=""><option value="0">4 月 1 日</option><option value="1">4 月 2 日</option></select></label><label><input data-wh-filter="" type="checkbox"/> 只取 B1</label></div>
+<div class="actions"><button data-wh-op="append" type="button">追加一批</button><button data-wh-op="replace" type="button">覆盖此分区</button><button data-wh-op="undo" type="button">撤销一步</button><button class="quiet" data-wh-op="reset" type="button">恢复原样</button></div>
+<p class="response" data-wh-result="" role="status"></p>
+</div>
+<div class="printcase"><p>4 月 1 日原为空，连续追加同样的 4 行，先得到 4 行 128 元，再得 8 行 256 元。用完整输入覆盖该分区，即可回到 4 行 128 元。只用 B1 覆盖则仅剩 2 行 90 元。</p></div>
+<figcaption>图 4　来源始终为 4 月 1 日已付款的明细。另一个分区原有自己的两条销售。先连续追加两次，尝试修复，再观察用不完整输入覆盖的后果。撤销只用于这个纸上实验。</figcaption>
+</figure>
+<p>给定同一份完整输入，重算后反复覆盖同一目标分区，最终业务内容可以保持相同。这种重复执行不改变最终效果的性质叫<strong>幂等</strong>。若来源今天比昨天少到一份文件，覆盖反而会丢掉原来已经齐全的数据。工程上可先写临时位置，核对来源、行数、唯一键和金额，按平台提供的安全发布机制替换目标，保留可恢复的旧版。</p>
+<details class="check"><summary>源表只剩 101 号订单的两行，执行完整日期分区覆盖后会得到什么？</summary><p>若两条都已付款，目标日只剩两行，金额 60 + 18 = 78 元。其他日期在这次静态分区覆盖范围外。从语句上看它可以成功完成，从业务上看它漏了 102 和 104 两笔，需要回查来源、补齐再重算。</p></details>
+</section>
+<section id="plan">
+<h2><span>08</span>把 SQL 摊成多台机器的工作</h2>
+<p>店长现在想绕开分类表，直接看三种书各卖多少。用上章学过的并行处理方法，在纸上执行这条查询。</p>
+<pre><code>SELECT book_id, SUM(qty * price) AS sales
+FROM sales_line
+WHERE dt = '2026-04-01' AND state = 'paid'
+GROUP BY book_id;</code></pre>
+<p>把表 1 的前两行交给机器甲，后三行交给机器乙。甲看见 B1 的 60 和 B2 的 18，乙看见另一笔 B1 的 30、被取消的 50 和 B3 的 20。删除不符合条件的 50，余下四笔。</p>
+<figure class="plate" id="wh-plan"><figcaption>图 5　同一个按书号汇总的问题。比较经典 Hive 生成的 MapReduce 计划和 Impala 的一种并行计划。图中为了手算，使用两段输入和简化的数据交换。</figcaption></figure>
+<p>在经典 MapReduce 计划里，Map 读取记录，过滤掉取消项，输出以书号为键的金额。接下来的 Shuffle 让相同书号去同一个汇总任务。Reduce 看见 B1 的 60 和 30，才有足够的信息加出 90。不同书号也可以由同一个任务处理，结果会按键分组。不能把三种书直接推成三个 Reduce 任务。</p>
+<p>把这条 SQL 改成按书号求平均单价时，先确定要平均的是每本还是每行。若每段先汇总成销售额和总数量，两边的结果可以继续相加，最后用总额除以总量。若每段只交一个已经算好的均价，后面就不知道各均价应当占多大的权重。</p>
+<h3>Impala 怎样接住临时追问</h3>
+<p>夜里可以安排固定作业产出完整日报。白天发现差异，店长会接连问“只有 B1 多吗”“换成上午呢”“哪个门店开始不对”。每次仍是一条有开始和结束的查询，但希望尽快得到结果，方便决定下一问。这种使用方式叫<strong>交互式查询</strong>。</p>
+<p>Impala 在集群里运行一组长期驻留的服务进程。收到 SQL 后，协调者生成并分发可以同时运行的计划片段。多个执行节点一起读取数据，必要时直接交换中间结果，协调者收集结果交回客户端。这类多台机器各自执行一部分计算的组织常称为大规模并行处理（MPP）。</p>
+<dl class="definitions">
+<dt>命令行客户端</dt><dd>例如 impala-shell，负责把问题送进去，把结果展示出来。客户端关闭一张结果表，并不会删除 HDFS 中的输入数据。</dd>
+<dt>impalad</dt><dd>具有协调能力的服务可接待查询、安排任务。被分配执行工作的服务读取文件、筛选和计算。某些部署会把协调者与执行者分开。</dd>
+<dt>StateStore</dt><dd>跟踪哪些服务仍在集群中，把成员状态等更新传给有关节点。B1 的两笔金额在计算节点上相加。</dd>
+<dt>Catalog</dt><dd>由 catalogd 等负责管理和传播表、分区等元数据的变化，在配置相容时可以使用 Hive Metastore。</dd>
+</dl>
+<p>早期讲法常列 CLI、Impalad、State Store 三部分，其中 CLI 是使用者的入口。读<a href="https://impala.apache.org/docs/build/plain-html/topics/impala_components.html">服务组件说明</a>时还会看到 Catalog 服务。区分谁提交、谁计算、谁知道服务状态、谁管理表定义，就不会把两张图的人数差异当作查询流程矛盾。</p>
+<h3>为什么共用文件还会看到旧结果</h3>
+<p>假设 Hive 刚将 4 月 1 日的结果写入存储，Impala 查同名表却没有拿到新增的文件。先在两边核对实际使用的数据库名、表位置、分区和权限。再看文件格式与表的事务特性是否受双方支持。最后核对外部写入产生的元数据事件是否已经传播到查询引擎。</p>
+<p>如果是 Impala 已知表下的文件变化，在需要手动刷新且有权限的环境中，可以按表使用 <code>REFRESH book_lab.sales_line</code>。若是外部创建的表、结构整体变化或目录缓存失效，需要根据情况让相应元数据失效并重新装载。是否自动同步取决于版本和配置。先按<a href="https://impala.apache.org/docs/build/html/topics/impala_metadata.html">元数据管理说明</a>核实，再决定如何操作，不要为了找一张表随意清空整个集群的缓存。</p>
+<p>查询速度也不能只看工具名称。读一整年的大量原始记录、连接中一个书号占九成数据、可用内存紧张，都可能拖慢交互查询。部分排序、连接和聚合能够把中间结果临时写到磁盘，这叫溢写。它可以缓解某些内存压力，同时增加输入输出开销。先看计划、扫描量和每个节点的耗时，再判断该改查询、文件布局还是资源。</p>
+<details class="check"><summary>把 B1 的两条明细分给两台机器，能直接把两边的结果按行拼起来交付吗？</summary><p>若题目只问明细，可以合并符合条件的行。现在要求每种书只有一个销售额，简单拼接会给 B1 留下 60 和 30 两条。要再按书号汇合并相加。无论使用哪一种引擎，这个逻辑步骤都不能省掉。</p></details>
+</section>
+<section id="practice"><h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-09-1"><h3>1. 两张订单里卖了多少本</h3>
+<p>一张已付订单有两行，分别是 3 本 12 元的书和 1 本 24 元的书。另一张已付订单只有一行，买了 2 本 12 元的书。还有一张整单取消的订单，原价 90 元。求已付订单数、明细行数、册数、销售额和客单价。写下筛选条件，并说明单价相同时如何避免误删。</p>
+<details><summary>查看推导与自查</summary><p>先用 <code>WHERE state='paid'</code> 排除取消记录。已付订单数 2，明细行数 3，册数 3 + 1 + 2 = 6。三条金额分别是 36、24、24，销售额 84 元，客单价 84 ÷ 2 = 42 元。平均每本为 14 元。</p><p>两条 24 元分别来自不同订单，同样的金额有不同的来源。<code>SUM(DISTINCT 金额)</code> 会错算为 60。排重应看本例的订单号和行号，还要区分同一明细的后续更正与重复投递。</p></details></article>
+<article class="problem" id="task-09-2"><h3>2. 三行新数据装了两遍</h3>
+<p>普通非分区实验表原有两行，输入文件稳定包含三行，每次都能完整装载。依次执行一次追加、一次从相同文件覆盖、再一次追加。再把最后结果中满足条件的两行用 INSERT OVERWRITE 写入另一张已有五行的表。分别写出每一步结束时两张表的行数。</p>
+<details><summary>查看推导与自查</summary><pre><code>操作            第一张表    第二张表
+开始                2           5
+第一次追加          5           5
+覆盖                3           5
+第二次追加          6           5
+筛选后覆盖另一表    6           2</code></pre><p>覆盖第一张表时，目标变成输入的三行。最后一步第一张表只作为查询来源，数据仍然存在。若最后一步改成 <code>INSERT INTO</code>，第二张表会有 5 + 2 = 7 行。读语句要先圈目标，再辨别是否覆盖。</p></details></article>
+<article class="problem" id="task-09-3"><h3>3. 连接前后行数竟然一样</h3>
+<p>付款明细三行，书号和金额分别是 X 40 元、Y 10 元、Z 25 元。目录中 X 有两条记录，Y 没有记录，Z 只有一条。内连接与左连接各得到几行、多少元？如果 Y 也卖了 40 元，核对总额和行数能找出内连接的错误吗？</p>
+<details><summary>查看推导与自查</summary><p>内连接中 X 匹配两次，Y 被排除，Z 匹配一次。共三行，金额 40 × 2 + 25 = 105 元。原始明细为 75 元，行数没变却多了 30 元。左连接额外保留 Y 的 10 元，共四行 115 元。</p><p>若 Y 也是 40 元，原始合计 105 元，内连接仍为三行 105 元。多一笔 X 正好抵消少一笔 Y。应按明细的唯一编号检查右表匹配次数，X 为 2、Y 为 0、Z 为 1，不能只比较总计。</p></details></article>
+<article class="problem" id="task-09-4"><h3>4. 少读了多少数据</h3>
+<p>某表共有 28 个日期分区，每个 200 MiB。统计最后 7 天，只用其中约占各文件四分之一的列。分别估算全读文本、按日期裁剪文本、裁剪后读取列式文件相应列的字节量。若只查已付款状态，不写日期条件，能否继续假定只读最后 7 天？</p>
+<details><summary>查看推导与自查</summary><p>全读为 28 × 200 = 5,600 MiB。按日期裁剪后为 7 × 200 = 1,400 MiB。理想列式读取为 1,400 ÷ 4 = 350 MiB，是全读的 1/16。这里假设没有额外开销，压缩率相同。</p><p>状态条件没有限定日期。若没有其他可利用的约束或统计信息，每一天都可能包含已付款记录。执行前用 <code>EXPLAIN</code> 检查选中分区，执行后看扫描统计。读取量相差 16 倍也不意味着耗时精确相差 16 倍。</p></details></article>
+<article class="problem" id="task-09-5"><h3>5. 先做局部统计，再汇合</h3>
+<p>一台机器上同一种书有 1 本、售价 50 元，另一台上有 9 本、每本 20 元。店长要每本平均成交价。画出各机器应返回的最小汇总信息，并说明为什么按机器平均有偏差。若问去重后的购买人数，又能否直接相加两个局部人数？</p>
+<details><summary>查看推导与自查</summary><pre><code>甲　金额  50，册数 1 ─┐
+                      ├─ 金额 230，册数 10
+乙　金额 180，册数 9 ─┘</code></pre><p>全局每本平均成交价 230 ÷ 10 = 23 元。把两个本地均价直接平均会得到 35 元，因为卖一册和卖九册被给予相同权重。求精确的去重人数时，同一位顾客可能同时出现在两边。要按用户标识统一排重，或先证明两边用户集合互不重叠。</p></details></article>
+<article class="problem" id="task-09-6"><h3>6. Hive 有五行，Impala 只有四行</h3>
+<p>同一张销售表，Hive 刚装入文件后查到五行，分析员用 Impala 只查到四行。他建议把原文件再追加一次。请给出一条不破坏原始证据的排查路径，并说明什么时候应回到来源系统。</p>
+<details><summary>查看推导与自查</summary><p>先保留装载批次和两边实际执行的 SQL，核实两边是否一个筛选了已付、另一个没有。表 1 本来就是五条原始明细、四条已付明细。再比对库名、分区、文件位置和实际可见的订单号与行号，具体找出差的是谁。</p><p>如果文件完整，检查元数据同步、文件格式兼容性、权限和字段解析。若需要刷新已知表的文件信息，先在限定范围内刷新再复查。如果文件本身就缺少来源应有的明细，带批次号回到抽取和来源环节，重新构造完整输入并校验。盲目追加原文件可能把已有四条也写第二遍。</p></details></article>
+
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 9 章，印刷页 169–192。</p>建表和写入语义可按版本核对 <a href="https://hive.apache.org/docs/latest/language/languagemanual-ddl/">Hive 表定义手册</a>、<a href="https://hive.apache.org/docs/latest/language/languagemanual-dml/">数据操作手册</a>和<a href="https://hive.apache.org/docs/latest/language/managed-vs--external-tables/">托管表与外部表说明</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。从业务系统到数仓分层可跟随视频，Hive 和 Impala 的细节另见技术文档。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=2&amp;t=47">P2　00:47</a></td><td>业务库承担分析的代价</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=3&amp;t=97">P3　01:37</a></td><td>主题数据的整合</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=9&amp;t=17">P9　00:17</a></td><td>分层的目的</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=10&amp;t=72">P10　01:12</a></td><td>抽取历史数据</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=12&amp;t=12">P12　00:12</a></td><td>原始层保留什么</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=13&amp;t=9">P13　00:09</a></td><td>明细清洗与标准化</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1qv411y7Wv/?p=15&amp;t=76">P15　01:16</a></td><td>维度表和事实表</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1Qnz5YAEbx/?p=1&amp;t=0">P1　00:00</a></td><td>旁例 · Hive 的部署环境</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://impala.apache.org/">Impala 项目</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="08.html"><small>上一章</small>YARN 与架构演进</a><a href="10.html"><small>下一章</small>Spark 与 RDD →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html" aria-current="page"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="09.js?v=2"></script>
+</body></html>

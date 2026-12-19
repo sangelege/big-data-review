@@ -4,7 +4,7 @@ import {runInNewContext,Script} from 'node:vm';
 import assert from 'node:assert/strict';
 
 const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
-const index=read('index.html'),bundle=['chapters','practice','focus-data','focus','voyage-data','voyage-art','voyage-films','voyage'].map(n=>read('assets/'+n+'.js')).join('\n');
+const index=read('classic.html'),bundle=['chapters','practice','focus-data','focus','voyage-data','voyage-art','voyage-films','voyage'].map(n=>read('assets/'+n+'.js')).join('\n');
 for(const doc of [index,read('hdfs.html')]){
  const paths=Array.from(doc.matchAll(/<script src="\.\/(assets\/[a-z-]+\.js)/g),m=>m[1]);
  new Script(paths.map(read).join('\n'));

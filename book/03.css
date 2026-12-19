@@ -1,0 +1,354 @@
+#shell .shell-steps {
+  padding-inline-start: 1.75em;
+  margin: 1.2em 0 1.6em;
+}
+#shell .shell-steps > li {
+  padding-inline-start: .25em;
+  margin-block: 1.15em;
+  break-inside: avoid;
+}
+#shell .shell-steps > li::marker {
+  font-weight: 600;
+  color: #08685c;
+}
+#shell .shell-steps > li > code {
+  display: block;
+  padding: 0;
+  margin-block: .25em;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: none;
+  color: #08685c;
+}
+#shell .shell-steps p {
+  margin: .25em 0;
+}
+#shell code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#shell .shell-lab[hidden] {
+  display: none;
+}
+#shell .shell-lab {
+  border-block: 1px solid #d9e1dd;
+  margin: 1.6em 0;
+  padding: 1.1em 0;
+  color: #202e32;
+  font-size: .94em;
+  line-height: 1.65;
+}
+#shell .shell-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4em;
+}
+#shell .shell-head h3 {
+  margin: 0;
+}
+#shell .shell-lab p {
+  margin: .5em 0 .8em;
+  overflow-wrap: anywhere;
+}
+#shell .shell-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4em;
+  margin-bottom: 1em;
+}
+#shell .shell-lab button {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: .36em .68em;
+  font-size: .94em;
+}
+#shell .shell-lab button.quiet {
+  color: #08685c;
+  border: 1px solid #d9e1dd;
+  background: transparent;
+}
+#shell .shell-lab button.quiet:hover {
+  border-color: #08685c;
+}
+#shell .shell-lab button:focus-visible,
+#shell .shell-entry textarea:focus-visible {
+  outline: 2px solid #08685c;
+  outline-offset: 2px;
+}
+#shell .shell-entry {
+  display: flex;
+  align-items: start;
+  gap: .5em;
+  margin-top: .25em;
+}
+#shell .shell-entry textarea {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: .55em .6em;
+  border: 1px solid #a8bcb6;
+  background: #fff;
+  color: #202e32;
+  font: max(16px, 1em)/1.5 Consolas, ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  resize: none;
+  min-height: 44px;
+}
+#shell .shell-entry button {
+  min-height: 44px;
+  align-self: start;
+  border: 1px solid #08685c;
+  padding-inline: 1em;
+  background: #08685c;
+  color: white;
+}
+#shell #shell-feedback {
+  margin-top: .9em;
+}
+#shell #shell-result {
+  margin: 0;
+  white-space: pre-wrap;
+  color: #08685c;
+  font-family: Consolas, ui-monospace, monospace;
+  line-height: 1.65;
+}
+#shell #shell-result.shell-error {
+  color: #943c26;
+}
+#shell #shell-hint {
+  margin-top: .2em;
+}
+#shell .shell-state {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .25em 1em;
+  margin: 0;
+  padding-top: .75em;
+  border-top: 1px dotted #a8bcb6;
+}
+#shell .shell-state dt {
+  font-weight: 600;
+}
+#shell .shell-state dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: Consolas, ui-monospace, monospace;
+}
+@media (max-width: 560px) {
+  #shell .shell-picks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #shell .shell-lab .shell-picks button {
+    padding-inline: .15em;
+    white-space: normal;
+  }
+}
+@media print {
+  #shell .shell-lab {
+    display: none !important;
+  }
+  #shell .shell-steps > li {
+    margin-block: .65em;
+  }
+}
+#recovery .rec-time {
+  list-style: none;
+  padding: 0;
+  margin: 1.3em 0;
+}
+#recovery .rec-time > li {
+  display: grid;
+  grid-template-columns: 2.8em minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+#recovery .rec-time > li:not(:last-child) {
+  padding-bottom: .85em;
+}
+#recovery .rec-time > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: .71em;
+  top: 1.86em;
+  bottom: 0;
+  border-left: 1px solid #b4ccc4;
+}
+#recovery .rec-time b {
+  color: #08685c;
+  font-variant-numeric: tabular-nums;
+}
+#recovery .rec-live[hidden], #recovery .rec-choose[hidden] {
+  display: none;
+}
+#recovery .rec-live {
+  font-size: .9em;
+  color: #202e32;
+}
+#recovery .rec-title,
+#recovery .rec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45em 1em;
+}
+#recovery .rec-title {
+  justify-content: space-between;
+  border-bottom: 1px solid #d9e1dd;
+  padding-bottom: .4em;
+}
+#recovery .rec-title span {
+  color: #08685c;
+}
+#recovery .rec-memory {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: .18em .95em;
+  padding: 0;
+  margin: .8em 0;
+}
+#recovery .rec-memory :is(dt, dd) {
+  margin: 0;
+  padding: 0;
+}
+#recovery .rec-memory dt {
+  color: #536463;
+  font-weight: 400;
+}
+#recovery .rec-memory code,
+#recovery .rec-static td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#recovery .rec-location,
+#recovery .rec-static {
+  width: 100%;
+  table-layout: fixed;
+  margin: .7em 0;
+}
+#recovery .rec-static th:first-child {
+  width: 31%;
+}
+#recovery .rec-location :is(th, td) {
+  text-align: center;
+  padding: .38em .14em;
+  font-size: 1em;
+  border-bottom: 1px solid #d9e1dd;
+}
+#recovery .rec-location td {
+  color: #687673;
+}
+#recovery .rec-location td.rec-found {
+  color: #08685c;
+  font-weight: 650;
+  background: #eef6f2;
+  word-spacing: .2em;
+}
+#recovery .rec-choose p {
+  margin: .8em 0 .4em;
+  font-size: .96em;
+}
+#recovery .rec-nodes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(3px, 1vw, 10px);
+  max-width: 23em;
+}
+#recovery .rec-nodes button {
+  min-width: 0;
+  min-height: 42px;
+  padding: .2em 0;
+  background: transparent;
+  border: 1px solid #b3c5c0;
+  color: #202e32;
+  font: inherit;
+}
+#recovery .rec-nodes button[aria-pressed="true"] {
+  color: white;
+  background: #08685c;
+  border-color: #08685c;
+}
+#recovery .rec-actions {
+  margin-top: 1em;
+}
+#recovery .rec-live button:focus-visible {
+  outline: 2px solid #08685c;
+  outline-offset: 2px;
+}
+@media screen {
+  #recovery .rec-running .rec-static { display: none; }
+}
+@media print {
+  #recovery .rec-live { display: none; }
+  #recovery .rec-static { display: table; }
+  #recovery .rec-time, #recovery #rec-board { break-inside: avoid; }
+}
+
+#designer{font-size:.95em}
+.design-titles,#keyRow,.d-line,#planCells,.d-line>div{display:flex;align-items:center;gap:8px}
+.design-titles b{margin-right:auto}
+.design-titles button{font-size:14px}
+#keyRow{margin:1.1em 0;justify-content:space-around;text-align:center}
+#keyRow span{line-height:1.6}
+#keyRow small{display:block;font-size:13px}
+#planCells{gap:4%;margin:1.2em 0}
+#planCells>div{flex:1;min-width:0}
+.d-line,.d-rack{min-height:48px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.d-line{justify-content:space-between;padding:4px .5em}
+.d-rack{text-align:center;font-weight:600;background:#edf2ef;color:#435b58;font-size:15px;display:grid;place-items:center;min-height:36px}
+.d-line b{font:600 17px var(--mono)}
+.d-line button{min-width:39px;border-radius:3px;padding:.22em .5em;font:600 16px/1.6 var(--mono);background:transparent;color:#7d898a;border:1px dashed #becac6}
+.d-line button[aria-pressed=true]{color:var(--cell);background:var(--bg);border:1px solid var(--cell)}
+.d-line button.suggest{outline:2px dashed var(--tone);outline-offset:3px}
+.d-line output{font:14px var(--mono);min-width:66px;text-align:right}
+.d-line.lost{filter:grayscale(1);opacity:.5;background:#ebeeeb}
+.d-line.lost button{text-decoration:line-through}
+#resultPlan,#witness:not(:empty){margin:.9em 0;font-size:.97em}
+#resultPlan strong{color:var(--tone)}
+#witness b{color:var(--warm)}
+#resultPlan p,#witness p{margin:.24em 0}
+#nextFail{float:right;font-size:14px}
+#videoIndex small{font:14px var(--mono);display:inline-block}
+#videoIndex a{text-decoration:none}
+#videoIndex a:hover{text-decoration:underline}
+@media(max-width:705px){
+ #planCells{display:block}#planCells>div+div{margin-top:.7em}
+ .d-line{min-height:44px}
+ .d-line button{min-width:43px}
+ .design-titles{flex-wrap:wrap;gap:3px}
+ .design-titles button{font-size:13px;padding-inline:.35em}
+ #nextFail{float:none;display:block}
+ #videoIndex small{display:block}
+}
+@media print{
+ #reader,#writer,#incidentLab,#designer{display:none!important}
+ .printcase{break-inside:avoid}
+ #videoIndex small{font-size:9pt}
+}
+
+.onpaper{display:none}
+.dayoptions{display:flex;align-items:center;gap:10px}
+.dayoptions label{font-size:14px;color:var(--muted);cursor:pointer}
+.dayoptions input{vertical-align:-1px;accent-color:var(--tone)}
+#shiftText{margin:.75em 0 1.15em}
+#shiftText label{display:block;font-size:.94em;font-weight:550}
+#shiftText textarea{display:block;resize:vertical;width:100%;padding:.6em .8em;line-height:1.65;font-size:16px;min-height:72px;margin:.5em 0 .2em;background:white;border-radius:3px;border:1px solid #a4b9b4}
+#shiftText small{color:var(--muted);font-size:13px}
+#handoff .margin{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:580px){
+ .cases .choicebar{width:100%;justify-content:space-around}
+ .cases button[data-day]{flex:1}
+ .dayoptions{width:100%;justify-content:space-between}
+}
+@media print{
+ .onpaper{display:inline}
+ .problem:nth-of-type(5)::after{content:"不看上方答案，画出文件的流向。标清哪两份文件可以交给 cmp。";border-top:1px solid #c5d2cc;display:block;padding-top:1.2em;margin-top:2em;height:209px;color:#41625e;background:repeating-linear-gradient(transparent 0 33px,#dce4df 33px 34px);line-height:34px;padding-top:0}
+ .problem:nth-of-type(5)::after{content:"遮住上方答案，画出文件的流向。标清哪两份文件可以交给 cmp。"}
+}
+
+@page{@bottom-center{content:"03　 /　 " counter(page)} @top-right{content:"第 3 章　分布式文件系统 HDFS"}}

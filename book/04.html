@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="早上八点，气象站 S07 报来 21.8 ℃。十分钟后，技术员发现仪器有偏差，把同一条记录校正为 21.4 ℃。天气页面应该显示新值，写实验报告的同学却想知道仪器最初读到了多少。昨天的数据已经存进 HDFS，怎样查这一个数，再找出它改过几次？">
+<title>分布式数据库 HBase · 在十亿行里，找回一个改过的读数 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="04.css?v=2">
+</head>
+<body data-chapter="4" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 4 章　分布式数据库 HBase</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 4 章　分布式数据库</a>
+<a href="#lookup"><i>01</i><span>文件有地址，记录呢</span></a>
+<a href="#cell"><i>02</i><span>把一个温度写成四个坐标</span></a>
+<a href="#versions"><i>03</i><span>最后送到的值，会排在最前面吗</span></a>
+<a href="#rowkey"><i>04</i><span>从查询写出行键</span></a>
+<a href="#region"><i>05</i><span>键排好后，在哪里切开</span></a>
+<a href="#directory"><i>06</i><span>第一次查，与第二次查</span></a>
+<a href="#shell"><i>07</i><span>把三次修订写进表里</span></a>
+<a href="#restore"><i>08</i><span>扩展实验 写完就断电</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 4 章　/　分布式数据库 HBase</p><h1>在十亿行里，找回一个改过的读数</h1><p class="lead">早上八点，气象站 S07 报来 21.8 ℃。十分钟后，技术员发现仪器有偏差，把同一条记录校正为 21.4 ℃。天气页面应该显示新值，写实验报告的同学却想知道仪器最初读到了多少。昨天的数据已经存进 HDFS，怎样查这一个数，再找出它改过几次？</p></div>
+<section id="lookup">
+<h2><span>01</span>文件有地址，记录呢</h2>
+<p>把一天的观测依次追加到文件里，每行写站号、观测时刻和温度。打开文件，前几行可能是这样。</p>
+<pre><code>S02,0800,19.6
+S07,0800,21.8
+S03,0800,20.1
+S07,0801,21.7</code></pre>
+<p>想找 S07 在八点的温度，眼睛往下扫两行就够了。要是文件有十亿行，目标恰好在最后一行呢？假设每行平均占 40 字节，顺序扫描要读约 400 亿字节。即使每秒能读 2 亿字节，一遍也要 200 秒。这里用十进制单位，只算搬运数据的时间。</p>
+<p>还记得 HDFS 的块位置表吗？它能回答“文件中第几个字节去哪里读”。这里已知的是站号和时刻，两者之间缺了一层对应关系。你可以另外建一张表，记下每条记录的起始位置。这样的辅助结构叫作<strong>索引</strong>。现在又要处理改名、补录、多台机器同时写入，以及索引所在的机器突然掉线。</p>
+<p><strong>HBase</strong> 是受 Bigtable 启发的分布式宽列数据库。它把记录按一个能比较大小的键排好，划出若干连续区间，交给不同服务器接待读写。查一行时先定位区间，再在区间内查找。大规模部署中，底层文件通常仍放在 HDFS 上。</p>
+<figure><table class="simple"><thead><tr><th>要解决的问题</th><th>Bigtable 体系</th><th>课程中的 Hadoop 体系</th></tr></thead><tbody>
+<tr><td>持久地存文件</td><td>GFS</td><td>HDFS</td></tr>
+<tr><td>按键读写记录</td><td>Bigtable</td><td>HBase</td></tr>
+<tr><td>协调参与者</td><td>Chubby</td><td>ZooKeeper</td></tr>
+<tr><td>批量处理全表</td><td>MapReduce</td><td>Hadoop MapReduce</td></tr>
+</tbody></table><figcaption>表 1　按职责理解技术的对应关系。查一个读数不需要先启动一次全表计算。</figcaption></figure>
+<h3>把问题换一下</h3>
+<p>若问“过去十年各站年平均气温如何变化”，大量历史记录都要参与。按行查十亿次要多付十亿次请求的代价。把长文件交给多台机器分段计算，或从 HBase 分区批量扫描，通常更合适。<strong>按键查一条、连续读一段、统计整张表</strong>对系统的要求各不相同。</p>
+<details class="check"><summary>给你一份已按站号和时间排好、每行恰好 40 字节的静态文件，查一个值还得读完整份吗？</summary><p>可以从中间那一行读起，比较站号和时刻，每次排除一半。十亿约等于 2 的 30 次方，约 30 次比较就能缩小到一行。固定长度帮我们算出了行的位置。持续插入、变长记录与故障恢复仍需要另外设计。这个反例也说明，找不到记录的偏移量和文件系统无法定位偏移量是两件事。</p></details>
+</section>
+<section id="cell">
+<h2><span>02</span>把一个温度写成四个坐标</h2>
+<p>本章只用同一天的数据，规定每台设备每分钟至多有一次观测。把站号和四位时刻拼起来，得到 <code>S07#0800</code>。这个在表里唯一标识一行的字节串叫<strong>行键</strong>（RowKey）。字符 <code>#</code> 只是我们约好的分隔符。</p>
+<p>同一次观测可能包含温度、湿度和校准说明。要经常一起读取、保留规则也相近的测量值放到列族 <code>m</code>，说明文字放到列族 <code>note</code>。在 <code>m</code> 里，<code>t</code> 代表温度，<code>rh</code> 代表相对湿度。冒号左边是<strong>列族</strong>（Column Family），右边是<strong>列限定符</strong>（Qualifier）。</p>
+<figure><table class="simple"><thead><tr><th>行键</th><th>m:t</th><th>m:rh</th><th>note:why</th></tr></thead><tbody>
+<tr><td>S02#0800</td><td>196</td><td>58</td><td>—</td></tr>
+<tr><td>S07#0800</td><td>214</td><td>—</td><td>校准</td></tr>
+<tr><td>S07#0801</td><td>217</td><td>—</td><td>—</td></tr>
+</tbody></table><figcaption>表 2　使用者看到的最新状态。温度以十分之一摄氏度为单位存整数文本。横线表示这一行没有写过这个字段。</figcaption></figure>
+<p>在 <code>S07#0800</code> 找到列 <code>m:t</code>，就找到了一个可以保留多个版本的单元格。再指定一个<strong>时间戳</strong>，就能指向这个单元格的某个版本。本章用小整数表示时间戳，方便比较先后。实际默认时间戳通常是毫秒数，客户端也可以显式指定。</p>
+<div class="equation"><b>行键、列族、限定符、时间戳 → 值</b><span>在表 air_day_demo 中，(S07#0800, m, t, 2000) → 214</span></div>
+<p>这里有两个时间。“0800”回答仪器何时观测，写进行键，决定这条记录是谁。“2000”标识该值的版本，决定默认先看到哪一次修订。如果把每次修订时刻都写进行键，三次修订就会变成三行，取一个单元格的历史也就找不全了。</p>
+<h3>把那几条横线擦掉</h3>
+<p>表 2 画出了 3 行 × 3 个字段，共 9 个格子。当前有值的只有 5 个。S07 没装湿度传感器，无需为每次缺测再写一个空值。这就叫<strong>稀疏</strong>。写了零、写了零长度的值、从来没有写过，这三种情况在程序里需要分开判断。</p>
+<p>再把有值的格子按列族分开。列族 <code>m</code> 里能找到三条温度和一条湿度的最新记录，<code>note</code> 里只有一条说明。每个分区为每个列族分别管理一组存储文件。查温度时可以避开篇幅很长的说明。一个列族里的不同限定符仍可能出现在同一个文件里，不能据此断言每个限定符都独占一份文件。</p>
+<p>创建表时要约定列族。以后新增气压 <code>m:pressure</code>，可以只给装了仪器的站写这一列。新增列族则会改变表结构，增加分区要维护的存储单元。按每种传感器建一个列族，机器很可能先忙于管理大量小文件。</p>
+<aside class="margin"><b>数字读出来为什么像乱码</b>HBase 保存字节。文本 <code>214</code> 用三个 ASCII 字节，Java 的四字节整数 214 是另一串字节。写入端选了哪种编码，读取端就按对应规则解码。这里统一先读成文本，转成整数后再除以 10。</aside>
+<details class="check"><summary>S07 在 08:01 多报了一个风速。要给 S02 的所有旧记录加一列吗？</summary><p>如果约定风速用已有列族下的 <code>m:wind</code>，只要向 <code>S07#0801</code> 写这个新限定符。查询旧记录时发现字段不存在，应显示“未测”，直接填 0 会把没有仪器误读为无风。</p></details>
+</section>
+<section id="versions">
+<h2><span>03</span>最后送到的值，会排在最前面吗</h2>
+<p>第一次写入温度 218，版本时间戳为 1000。校准结果 214 用 2000。网络恢复以后又收到一条中间结果 216，它的版本时间戳是 1500。三次写入指向同一行、同一列。先把三张纸片按写入顺序摊开，再按照时间戳从大到小排好。</p>
+<figure class="plate" id="hb-history">
+<div class="interactive">
+<div class="actions"><button aria-pressed="false" data-hb-late="" type="button">补送 1500</button><button class="quiet" data-hb-reset="" type="button">复原</button></div>
+<div class="cut-row"><label for="hb-end">时间上界 <output id="hb-cap">2001</output></label><input id="hb-end" max="2001" min="1000" step="1" type="range" value="2001"/></div>
+<div class="actions"><label for="hb-n">最多返回</label><select id="hb-n"><option value="1">1 版</option><option value="2">2 版</option><option selected="" value="3">3 版</option></select><button data-hb-stop="" type="button">正好到 2000</button></div>
+<div data-hb-history=""></div>
+<p class="response" data-hb-note="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>到达顺序   1000→218, 2000→214, 1500→216
+按版本排   2000→214, 1500→216, 1000→218
+[0,2000)   1500→216, 1000→218</code></pre></div>
+<figcaption>图 1　列族允许保留三版，未设置过期时间。先补送，再把上界移到 2000，最后把返回数量改为 1。这里的时间范围包含下界 0，不含上界。</figcaption>
+</figure>
+<p>在全部三条记录中，2000 最大，所以通常只读最新版时得到 214。把范围改成 <code>[0, 2000)</code>，恰好等于 2000 的值先被排除。剩下的 1500 比 1000 新，只取一版就得到 216，也就是 21.6 ℃。若误把“取一版”放在时间筛选之前，先留下 2000 再排除它，反而会错误地答成空。</p>
+<h3>能留几版和这次取几版</h3>
+<p>保留上限由列族配置控制。常见默认上限为 1，下面建表时会特意改成 3。查询也有独立的数量限制，只要一版的请求不会自动返回全历史。已经按过期或版本策略被清理的旧值，无法靠调大一次查询的返回上限找回来。</p>
+<p>给同一个单元格连续写两次，连时间戳都相同，会争用同一个版本位置。若确实要保留每次修改，就要保证版本标识有足够的区分度。若要求留下不可遗漏的审计记录，可以把每次修订作为独立事件另存，并保留修订者、理由和唯一编号。</p>
+<details class="check"><summary>技术员现在又发来一个 210，时间戳是 1200。四版最多保留三版，哪一版最先超出上限？</summary><p>时间戳从新到旧为 2000、1500、1200、1000。最老的 1000 先超出上限。最新温度仍为 214。这个结论讨论的是保留规则，磁盘上何时回收旧字节还要看刷写和合并。</p></details>
+</section>
+<section id="rowkey">
+<h2><span>04</span>从查询写出行键</h2>
+<p>值能找回来，接下来要让相邻的观测也容易找。值班员最常问“把 S07 从 08:00 到 08:03 之前的记录给我”。在下面六条记录上，用手指从第一个符合条件的键一直划到最后一个。哪种写法需要中途抬起手指？</p>
+<figure><table class="simple"><thead><tr><th>站号在前</th><th>时刻在前</th></tr></thead><tbody>
+<tr><td>S02#0800</td><td>0800#S02</td></tr>
+<tr><td>S02#0801</td><td><strong>0800#S07</strong></td></tr>
+<tr><td>S02#0802</td><td>0801#S02</td></tr>
+<tr><td><strong>S07#0800</strong></td><td><strong>0801#S07</strong></td></tr>
+<tr><td><strong>S07#0801</strong></td><td>0802#S02</td></tr>
+<tr><td><strong>S07#0802</strong></td><td><strong>0802#S07</strong></td></tr>
+</tbody></table><figcaption>表 3　同一批记录的两种行键。每一列各自按行键排序。加粗部分是值班员需要的记录。</figcaption></figure>
+<p>HBase 按行键的字节逐个比较。第一个不同的字节决定谁在前面，若一个键恰好是另一个的前缀，短的排在前面。这种次序叫<strong>字典序</strong>。在这里用到的字符编码下，<code>S10</code> 会排在 <code>S2</code> 前，因为字符 1 比 2 小。统一写作 <code>S02</code> 和 <code>S10</code>，才和编号大小一致。</p>
+<p>采用左列方案，把起点设成 <code>S07#0800</code>，终点设成 <code>S07#0803</code>。扫描从起点开始，遇到第一个大于或等于终点的键就停止。表里即使没有 <code>S07#0803</code>，这个终点依然有效。连续键的好处在于可以给出这样一对边界。</p>
+<p>若问题换成“08:01 有哪些站报告异常”，右列就占了便宜。选择行键需要先统计常见查询，兼顾数据的写入分布。准备跨天使用时，把完整日期也编码进去，例如 <code>S07#20260405#0800</code>。否则明天同一时刻的观测会落到今天的行里。</p>
+<details class="check"><summary>要拿到含 08:03 在内的四条分钟记录，用 08:03 做停止键行吗？</summary><p>按默认左闭右开边界，停止键本身不返回。把终点设成 <code>S07#0804</code>。若数据精确到秒且想包含整个 08:03 这一分钟，边界也应选下一分钟的开头。</p></details>
+</section>
+<section id="region">
+<h2><span>05</span>键排好后，在哪里切开</h2>
+<p>把全表想象成一卷从小到大写满行键的纸。沿着两行之间剪开，每段记录一对边界。HBase 把这种连续的行键区间称为一个 <strong>Region</strong>。假设这张表在 <code>S05</code> 和 <code>S10</code> 两处切开。</p>
+<figure><table class="simple"><thead><tr><th>分区</th><th>接收的行键 k</th><th>当前服务者</th></tr></thead><tbody>
+<tr><td>R1</td><td>k &lt; S05</td><td>甲</td></tr>
+<tr><td>R2</td><td>S05 ≤ k &lt; S10</td><td>乙</td></tr>
+<tr><td>R3</td><td>S10 ≤ k</td><td>丙</td></tr>
+</tbody></table><figcaption>表 4　每个区间含左端点，不含右端点。开头和结尾没有实际的最小键或最大键限制。</figcaption></figure>
+<p>比较 <code>S07#0800</code> 与两条分界线，S07 大于 S05，又小于 S10，因此它必定属于 R2。即使这一行非常宽，它也整体交给 R2。HDFS 按文件里的字节位置切块，HBase 在有序的行与行之间分区。一个 Region 下的多个文件可以占用许多 HDFS 块。</p>
+<p>甲、乙、丙运行的服务叫 <strong>RegionServer</strong>，一台可以同时负责多个 Region。表大了，可以把原来的 R2 在 S08 处再分成两个子区间。一个子区间将来可以独立迁往另一台服务器。<strong>分裂改变边界，迁移改变负责的机器。</strong></p>
+<h3>增加服务器之前，先数每台收到几笔</h3>
+<p>有 12 台仪器同时报数。为了把问题算清，我们另做一张测试表，预先把它分成三个区间，各放在一台机器上。切换行键方案时也按新键的布局重建分界。把一种方案装到另一个方案的旧区间里，并不能得到预期的分布。</p>
+<figure class="plate" id="hb-load">
+<div class="interactive">
+<div class="actions"><button aria-pressed="true" data-hb-layout="0" type="button">时间在前</button><button aria-pressed="false" data-hb-layout="1" type="button">站号在前</button><button aria-pressed="false" data-hb-layout="2" type="button">加三种前缀</button></div>
+<div class="cut-row"><label for="hb-burst">S07 多报 <output id="hb-extra">0</output> 条</label><input id="hb-burst" max="24" min="0" step="3" type="range" value="0"/><button class="quiet" data-hb-home="" type="button">复原</button></div>
+<div data-hb-bars=""></div>
+<p data-hb-explain=""></p><p class="response" data-hb-total="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>本轮共 36 次写入         甲  乙  丙
+时间在前，全部在最新段    0   0  36
+站号在前，每段四个站      4  28   4
+三种前缀，均匀轮转       12  12  12</code></pre></div>
+<figcaption>图 2　先比较正常报数，再把 S07 的额外写入拉到 24。这里每次写入都带独立的采样序号。柱长按占本轮全部写入的比例绘制。</figcaption>
+</figure>
+<p>时间向前走，最新一批写入挤在最后一个区间，即使还有两台空闲，也帮不上这个区间。这就是<strong>热点</strong>。改用站号在前，12 台机器各报一次，三个区间各接到 4 次。但 S07 额外来了 24 条，乙一下就收到 28 次，约占本轮的 78%。</p>
+<p>再试一种行键。给每次采样一个连续编号，用编号除以 3 的余数作最左边的前缀。比如第 14 号采样放进 <code>2#S07#…</code>，因为 14 = 4 × 3 + 2。图中约定普通 12 条编号为 0 到 11，额外 24 条接着编号，所以各前缀正好 12 条。实际系统不必为了分布而引入全局编号，可以从稳定的事件编号计算前缀，再用观测流量验证是否均匀。</p>
+<p>代价马上出现了。现在问 S07 八点到九点的读数，你不知道这一小时每条记录的前缀，要分别扫描三个范围，再按时间归并。若只对站号求余，S07 永远落进同一段，那个站本身过热的问题仍在。</p>
+<details class="check"><summary>把最繁忙的一行切成两个 Region，能让两台机器分担这行的写入吗？</summary><p>分界必须落在行与行之间，单行不能靠分裂跨到两边。应先检查是不是把同一站一整年的数据塞进了一个行键，再考虑按观测拆行、加可重复计算的前缀，并把相应区间分给不同服务器。</p></details>
+</section>
+<section id="directory">
+<h2><span>06</span>第一次查，与第二次查</h2>
+<p>把表 4 贴在客户端上，查询倒是直接。可一旦 R2 从乙迁走，所有人的表都会过期。HBase 用一张特殊的系统表 <code>hbase:meta</code> 记录 Region 的范围和位置，客户端把查过的结果暂存在本机。下一次访问同一段就可以少问几次。</p>
+<dl class="definitions">
+<dt>客户端</dt><dd>按表名和行键找分区，缓存其位置，向负责的服务器发请求。应用只要给出行键。</dd>
+<dt>ZooKeeper</dt><dd>在本节的典型配置中提供集群协调和发现信息，帮助新客户端找到系统表所在的服务。</dd>
+<dt>HMaster</dt><dd>管理表、分配 Region、协调故障恢复和负载均衡。普通读写找到位置后直接向 RegionServer 发出。</dd>
+<dt>RegionServer</dt><dd>对自己负责的区间处理请求，读写实际数据。系统表本身也由相应的服务节点承载。</dd>
+</dl>
+<p>跟着同一个 <code>Get</code> 走两遍。第一遍，客户端刚启动，本地缓存是空的。第二遍，客户端已经记住乙，却碰上了迁移。</p>
+<figure class="plate" id="hb-route"><figcaption>图 3　采用 HBase 2.x 中使用 ZooKeeper 发现元数据的配置。系统表的服务位置和业务数据的服务位置分开画，即使它们可能在同一台机器。</figcaption></figure>
+<div class="printcase"><pre><code>空缓存    客户端 → ZooKeeper → 得知 meta 所在处
+          客户端 → meta 服务 → 得知 R2 在乙
+          客户端 → 乙 → 返回 214
+迁移后    客户端 → 乙 → 旧地址失效
+          客户端 → meta 服务 → 得知 R2 在丙
+          客户端 → 丙 → 返回 214</code></pre></div>
+<p>这里各条线都是客户端自己发出的请求。第一次找到 R2 后，接着查 <code>S07#0801</code> 也能复用位置。若乙明确返回已不负责该区间，客户端会更新位置，按照重试策略再去新地址。一次普通超时的成因却可能有很多，不能只凭超时断定迁移。</p>
+<h3>课件里的三级寻址怎么算</h3>
+<p>课件第 31～34 页保留了早期架构。先借 ZooKeeper 找到 <code>-ROOT-</code>，再由根表找到相应的 <code>.META.</code> 区间，最后从那里定位用户表的 Region。碰到要求画老模型的题，保留这两层目录。上面动画的系统表模型已经省去了单独的根表。</p>
+<p>先用小数目想一遍。若根表能列出 4 个目录分区，每个目录分区又能登记 4 个用户分区，拿一张纸画 4 行、每行 4 个格子，得到 16 个位置。现在把 4 换成课件的容量条件。按二进制计算，假设两层每个区间都可用 128 MiB，每一条映射都恰好占 1 KiB，根表只有一个区间。</p>
+<div class="equation"><b>每层可登记 128 × 1024 ÷ 1 = 2<sup>17</sup> 项</b><span>两层相乘为 2<sup>17</sup> × 2<sup>17</sup> = 2<sup>34</sup> 个用户 Region</span></div>
+<p>这里相乘的是每层能指向多少个下层对象。ZooKeeper 只是告诉你根在哪里，不再乘一次。这个数既没扣掉各种开销，也没说明每个用户分区实际有多少行，只能作为给定模型下的理论寻址容量。</p>
+<details class="check"><summary>若仅第二层每条登记扩大到 2 KiB，总数减少多少？</summary><p>根仍指向 2<sup>17</sup> 个元数据区间，每个区间可登记的用户分区数减到 2<sup>16</sup>。相乘得到 2<sup>33</sup>，正好减半。两层都加倍才会变成原数的四分之一。</p></details>
+</section>
+<section id="shell">
+<h2><span>07</span>把三次修订写进表里</h2>
+<p>下面用 HBase 2.x 的命令行工具 HBase Shell 重做图 1。已有可用集群时，先确认当前用户有建表权限，客户端读到实验集群的 <code>hbase-site.xml</code>。从 HBase 安装目录运行 <code>bin/hbase shell</code>，看到提示符再逐行输入。独立练习环境可用单机模式，真实多机环境还要检查 HDFS 存储位置、协调服务和节点间的连通性。</p>
+<pre><code>status 'simple'
+exists 'air_day_demo'
+create 'air_day_demo', {NAME =&gt; 'm', VERSIONS =&gt; 3}, 'note'
+describe 'air_day_demo'</code></pre>
+<p>若第二行显示已存在，先停下，换一个自己的空表名，并同步修改下文。<code>describe</code> 的结果中要能找出两个列族，尤其要确认 <code>m</code> 的最大版本数为 3。若先用默认配置建了表，随后只把查询改成读三版，实验结果可能只剩一版。</p>
+<pre><code>put 'air_day_demo', 'S07#0800', 'm:t', '218', 1000
+put 'air_day_demo', 'S07#0800', 'm:t', '214', 2000
+put 'air_day_demo', 'S07#0800', 'm:t', '216', 1500
+put 'air_day_demo', 'S07#0801', 'm:t', '217', 2100
+put 'air_day_demo', 'S07#0802', 'm:t', '219', 2200
+put 'air_day_demo', 'S07#0803', 'm:t', '221', 2300</code></pre>
+<p>每条 <code>put</code> 依次给出表、行、列、值和显式时间戳。最后一行专门留在停止边界上。上面的小整数对应很早的时间，实验列族按默认不设过期时间，实际业务若设置了生存时间，写入这种时间戳很可能立刻就读不到。</p>
+<pre><code>get 'air_day_demo', 'S07#0800', {COLUMN =&gt; 'm:t'}
+get 'air_day_demo', 'S07#0800', {COLUMN =&gt; 'm:t', VERSIONS =&gt; 3}
+scan 'air_day_demo', {STARTROW =&gt; 'S07#0800', STOPROW =&gt; 'S07#0803', COLUMNS =&gt; ['m:t']}</code></pre>
+<p>第一次只看值，应为 214。第二次依次看到 214、216、218，三者的行键完全相同。第三次只按每格最新版来读，三行应为 214、217、219。检查结果时先对行键，再对时间戳，最后才对值。只看输出里有三个数，无法区分三行和一行的三个版本。</p>
+<h3>把同一条查询交给 Java</h3>
+<p>下面的方法接收已经建立好的连接。客户端依赖要与集群兼容，<code>HBaseConfiguration.create()</code> 会从类路径读取配置。程序可用 <code>ConnectionFactory.createConnection</code> 建立连接，重复使用它，结束时再关闭。管理表结构用 <code>Admin</code>，对一张表读写用 <code>Table</code>。</p>
+<pre><code>import java.io.IOException;
+import org.apache.hadoop.hbase.TableName;
+import org.apache.hadoop.hbase.client.*;
+import org.apache.hadoop.hbase.util.Bytes;
+
+class ReadStation {
+  static void read(Connection conn) throws IOException {
+    TableName name = TableName.valueOf("air_day_demo");
+    byte[] row = Bytes.toBytes("S07#0800");
+    byte[] family = Bytes.toBytes("m");
+    byte[] col = Bytes.toBytes("t");
+    try (Table table = conn.getTable(name)) {
+      Get q = new Get(row).addColumn(family, col);
+      q.setTimeRange(0L, 2000L);
+      Result result = table.get(q);
+      byte[] raw = result.getValue(family, col);
+      if (raw == null) {
+        System.out.println("本次未找到温度");
+        return;
+      }
+      int tenths = Integer.parseInt(Bytes.toString(raw));
+      System.out.println(tenths / 10.0);
+    }
+  }
+}</code></pre>
+<p>把手指停在 <code>setTimeRange</code> 上，这一行解释了为什么程序打印 21.6，和第一条 <code>get</code> 看到的 21.4 不同。<code>getValue</code> 返回选中结果里该列的最新值。若要逐版打印，需要给查询设置 <code>readVersions(3)</code>，再遍历结果里的各个单元格，逐个取时间戳和值。只改返回数量、仍只调用一次 <code>getValue</code>，屏幕上依旧只有一个数。</p>
+<h3>同一行的两列如何一起修改</h3>
+<p>若温度和校准说明必须同时更新，可以在一个 <code>Put</code> 对象里装进同一行的两列，最后只提交一次。把如下片段放在刚才的 <code>try</code> 内，且只在完成版本实验后运行。</p>
+<pre><code>Put edit = new Put(row);
+edit.addColumn(family, col, 3000L, Bytes.toBytes("212"));
+edit.addColumn(Bytes.toBytes("note"), Bytes.toBytes("why"),
+               3000L, Bytes.toBytes("calibrated"));
+table.put(edit);</code></pre>
+<p>普通单行更新有原子性，这两处修改作为一个整体生效。若拆成两条独立命令，另一位读者可能在它们之间查到新温度和旧说明。若还要改另一行的月平均值，把两个 <code>Put</code> 放进列表批量提交也无法自动得到跨行的整体保证。需要跨多行严格维护约束、频繁连接多张表时，应认真评估具备相应事务和查询能力的关系数据库。</p>
+<aside class="margin"><b>选择访问入口</b>临时检查用 Shell，Java 服务可直接用客户端。其他语言可通过 Thrift 网关或通过 HTTP 调用 REST 网关。课件还介绍了借 Hive 映射和 Pig 脚本做批量处理的路径。接入方式增加了，底层按行键组织的数据并不会凭空多出一套按温度排序的索引。</aside>
+<details class="check"><summary>在程序中把除数 10.0 改成 10，打印结果会怎样？</summary><p>被除数和除数都是整数，216 除以 10 后只剩 21。写成 10.0 才能保留以十分之一度为单位的那一位。排查“温度显示不对”，既要看版本，也要看解码和运算。</p></details>
+</section>
+<section id="restore">
+<h2><span>08</span>扩展实验　写完就断电</h2>
+<p>现在换成一次独立的小实验。温度 218 已经写进存储文件，服务器刚接到把它改成 214 的请求。若每次只改三个字节就重写一个大文件，写入代价会很高。若先把改动都留在内存里，机器一坏又会丢失最新结果。</p>
+<p>在常用的同步持久化配置下，RegionServer 把修改记入<strong>预写日志 WAL</strong>（旧资料也称 HLog），并把改动放进按顺序组织的内存区域 <strong>MemStore</strong>。在正常确认前完成所要求的日志同步和内存更新。日志适合顺序追加，内存适合把许多小操作攒在一起。</p>
+<p>积累到一定程度，再把一批内存数据写成新的有序存储文件，叫作<strong>刷写</strong>（Flush）。HBase 里的这类存储文件通常采用 HFile 格式。一次读取要综合内存和已有文件中的可见记录。文件太多会增加查找成本，后台可以把若干小文件合并，按保留规则逐步清理过时的版本和删除标记。这叫作 <strong>Compaction</strong>。</p>
+<figure class="plate" id="hb-crash">
+<div class="interactive">
+<div data-hb-parts=""></div>
+<div class="actions"><button data-hb-write="" type="button">写入并确认 214</button><button data-hb-flush="" type="button">刷写</button><button data-hb-off="" type="button">模拟掉电</button><button data-hb-restore="" type="button">恢复服务</button><button class="quiet" data-hb-clear="" type="button">重来</button></div>
+<p class="response" data-hb-repair="" role="status"></p>
+</div>
+<div class="printcase"><pre><code>已确认，未刷写    文件 218    待重放 214
+此时断电          内存清空    日志仍在
+恢复              重放 214    最新读数 214
+若先刷写再断电    文件已有 214，无需重复应用</code></pre></div>
+<figcaption>图 4　假设只坏一台计算服务器，共享存储中的日志和文件完好。日志栏只列本例恢复所需的修改，忽略已经安全刷写的日志内容。</figcaption>
+</figure>
+<p>先写入，立即掉电，再恢复。第二遍，先刷写后掉电。两次最终读数相同，恢复工作量却不同。实际恢复会根据已持久化进度等信息确定哪些记录需要重放，给受影响的 Region 重新安排服务。日志保护已经承诺的写入，文件承载长期有序的数据。</p>
+<p>课件把这一部分运行细节列为拓展。实际排障时，若写速度突然变慢，先按 Region 看请求是否集中，再查刷写队列、待合并文件和日志同步延时。若只有一个 Region 接收绝大多数写入，回看行键更有价值。若众多区间同时积压，再去看共享磁盘或网络是否繁忙。</p>
+<details class="check"><summary>请求发了出去，却没收到确认。能据此断言服务器没有写入吗？</summary><p>不能。确认可能丢在返回途中。可以先核对对应的观测编号和版本。重试时若每次都生成新行键，同一次观测可能被重复记录。需要让同一事件在重试时仍可被识别，并为并发修订约定条件。</p></details>
+</section>
+<section id="practice"><h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-04-1"><h3>1. 三个读数到底占了几格</h3>
+<p>水位表有两个列族 <code>v</code> 和 <code>memo</code>。甲站同一次观测的 <code>v:h</code> 在版本 10、30、20 分别写成 70、65、68，<code>memo:q</code> 只在 30 写入 OK。乙站同一时刻只写过一条 <code>v:h</code>，值为 59。两站各用一个行键，两个列族均可保留三版。数出行数、有值的行列组合数、各版都算上的值的个数。再求甲站在范围 [10,30) 内的最新水位。</p>
+<details><summary>查看推导与自查</summary><p>两站两个行键，共两行。甲的水位和说明占用两个行列组合，乙只有水位，合计三个。把历史版本也展开，甲有 3 + 1 个值，乙有 1 个，总计五个。这个数还没有计入存储文件本身的开销。</p><p>上界 30 不含在内，65 被排除。10 和 20 中较新的是 20，得到 68。若先挑最后发送的值，这一题可能碰巧答对。把到达次序改为 30、20、10，再算一次，应仍得到 68。乙没有说明也不表示它的说明是空字符串。</p></details></article>
+<article class="problem" id="task-04-2"><h3>2. 在纸上执行一次跨区间扫描</h3>
+<p>按字符顺序存有 <code>B02</code>、<code>B09</code>、<code>B10</code>、<code>B11</code>、<code>B20</code>、<code>B21</code>。表在 B10、B20 两处切开，三个 Region 依次叫甲、乙、丙。扫描 [B09,B20) 会拿到什么？若想再包含 B20，停止键怎样写？若把 B09 换成 B9 会发生什么？</p>
+<details><summary>查看推导与自查</summary><p>先列分区。甲有 B02、B09，乙有 B10、B11，丙有 B20、B21。起点落在甲，结果从 B09 开始，跨入乙接着读 B10、B11。B20 正好等于上界，结果中没有它。</p><p>给定这些键，改用 B21 停止可以多取 B20。若 B09 写成 B9，第二个字符 9 比 2 大，整行排到 B21 后面。原范围会漏掉它。若还把起点改成 B9，起点甚至大于 B20，得先修复编码设计。先排字节顺序，再判断区间。</p></details></article>
+<article class="problem" id="task-04-3"><h3>3. 两层目录，只有一层变大</h3>
+<p>沿用课件的旧目录模型。根表能放 64 MiB，每条映射 2 KiB。每个下级目录区间能放 128 MiB，每条映射 4 KiB。一条映射只指向一个下级对象。理论上能找到多少个用户 Region？如果将所有下级目录区间的容量翻倍，总数变几倍？</p>
+<details><summary>查看推导与自查</summary><p>第一层有 64 × 1024 ÷ 2 = 32768 个入口。第二层每个入口又能登记 128 × 1024 ÷ 4 = 32768 个 Region。相乘得到 2<sup>30</sup>，即 1,073,741,824 个用户 Region。</p><p>仅第二层的容量翻倍，每个入口能登记的数量翻倍，根入口数量不变，总数是原来的两倍。若答四倍，检查是否顺手把根表也扩大了。这个数无法用来推断集群能支撑多少并发请求。</p></details></article>
+<article class="problem" id="task-04-4"><h3>4. 客户端明明有缓存，为什么多发了一次请求</h3>
+<p>客户端缓存着 [S05,S10) 在乙。这个区间已经在 S08 处分裂，左段仍在乙，右段移到丙。查询 <code>S08#0910</code> 时，乙明确回答旧分区已下线。请画出从失败到读回内容的路径，假设系统表的位置缓存有效，右段已经上线。</p>
+<details><summary>查看推导与自查</summary><pre><code>客户端 → 乙        使用旧记录，未读到内容
+客户端 → meta 服务  查 S08#0910 所在的新区间
+客户端 → 丙        读 [S08,S10) 中的这一行</code></pre><p>键以 S08 开头，完整键比短前缀 S08 大，属于右段。更新缓存时要记下右段的新边界。若简单地把旧记录中的乙替换为丙，下一次查 S06 就会被引到错误的机器。HMaster 协调分区安排，普通记录的内容从实际负责的 RegionServer 回来。</p></details></article>
+<article class="problem" id="task-04-5"><h3>5. 最忙的站占了九成流量</h3>
+<p>一秒内 S07 发来 900 条不同采样，其余站共发来 100 条。现在有三台服务器，每台每秒可处理 400 条。方案甲按站号求余分成三段，方案乙按站内连续采样编号求余，三个区间分属三台机器。其余 100 条在两种方案里都恰好分成 34、33、33。哪一种能接住这一秒的流量？之后取 S07 的最近十条，如何减少传输量？</p>
+<details><summary>查看推导与自查</summary><p>甲让同一站的 900 条进入同一区间，光这一个站就超过一台的 400，另外两台空闲也不能直接替它消化。乙把它们拆成三组各 300 条，合上其他站后得到 334、333、333，都不超过 400。</p><p>若每个前缀内按站号、时间和唯一序号排序，可以对三个前缀各从最新端取至多十条，合并这至多 30 条再选全局最新十条。一个候选若连本段前十都进不了，则已有至少十条在它之前。时间相同时要用相同的序号规则决胜。这个推理假定各段在同一个固定数据集上比较。</p></details></article>
+<article class="problem" id="task-04-6"><h3>6. 一次修订，两个显示结果</h3>
+<p>程序先写入校准后的温度，再用第二次请求补上原因。第一条收到成功确认，第二条还没发出服务器就掉电了。采用图 4 的持久化条件。重启后旧说明配上新温度有可能吗？怎样修改程序？若还要更新另一张表里的日报，方案还能直接沿用吗？</p>
+<details><summary>查看推导与自查</summary><p>第一笔已经成功，恢复可以重放需要的日志。第二笔根本没有到达，恢复程序也无法猜出校准原因。因此旧说明配新温度完全可能，不能据此判定 WAL 失效。</p><p>把同一个行键的温度和说明放进一个 <code>Put</code>。这样普通单行读取看到的是修改前或修改后的完整组合。检查代码中到底调用了几次 <code>table.put</code>，不要只看两列是否用了同一个时间戳。</p><p>日报属于另一行甚至另一张表。可以保留含唯一编号的原始修订记录，让后续任务据此重算日报，并检查已处理的编号。若业务要求两张表任何时刻都必须一起生效，得另选满足相应事务边界的方案。</p></details></article>
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 4 章，印刷页 70–101。</p><h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频介绍 HBase 在系统中的位置。本章定位过程以课件和 HBase 手册为依据。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=6&amp;t=265">P6　04:25</a></td><td>从 HDFS 到 HBase 的使用场景</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=6&amp;t=510">P6　08:30</a></td><td>实时小结果为什么要单独存取</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1y7421o7Na/?p=6&amp;t=593">P6　09:53</a></td><td>集群中协调服务的角色</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1br421b7Bu/?p=1&amp;t=160">P1　02:40</a></td><td>旁例 · 先建索引再查找</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://hbase.apache.org/book.html">HBase 数据模型与架构</a> · <a href="https://hbase.apache.org/acid-semantics.html">HBase 行级语义</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="03.html"><small>上一章</small>分布式文件系统 HDFS</a><a href="05.html"><small>下一章</small>NoSQL 数据库 →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html" aria-current="page"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="04.js?v=2"></script>
+</body></html>

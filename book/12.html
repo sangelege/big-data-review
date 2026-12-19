@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="山上的雨量计每积到 0.1 毫米雨水就翻一次小斗。山下的屏幕每五分钟报一次雨量。十点零五分，屏幕报出 0.5 毫米。一分钟后，一条积压在山里的记录送来了十点零四分的四次翻斗。要把这 0.4 毫米放在哪一格？">
+<title>Flink 有状态流处理 · 十点零四分的雨，十点零六分才报到 · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="12.css?v=2">
+</head>
+<body data-chapter="12" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 12 章　Flink 有状态流处理</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 12 章　Flink</a>
+<a href="#time"><i>01</i><span>给每一份读数留两列时间</span></a>
+<a href="#pipeline"><i>02</i><span>写出下一条到来时该做的事</span></a>
+<a href="#windows"><i>03</i><span>给无限长的流画出有限边界</span></a>
+<a href="#watermark"><i>04</i><span>那 0.4 毫米还能不能改回去</span></a>
+<a href="#checkpoint"><i>05</i><span>断电后，记录和小计要回到同一刻</span></a>
+<a href="#runtime"><i>06</i><span>把一份程序安排到几台机器上</span></a>
+<a href="#wordcount"><i>07</i><span>在手边运行一份小作业</span></a>
+<a href="#replay"><i>08</i><span>把迟到的四次翻斗送进一段小程序</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+</nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 12 章　/　Flink 有状态流处理</p><h1>十点零四分的雨，十点零六分才报到</h1><p class="lead">山上的雨量计每积到 0.1 毫米雨水就翻一次小斗。山下的屏幕每五分钟报一次雨量。十点零五分，屏幕报出 0.5 毫米。一分钟后，一条积压在山里的记录送来了十点零四分的四次翻斗。要把这 0.4 毫米放在哪一格？</p></div>
+<section id="time"><h2><span>01</span>给每一份读数留两列时间</h2>
+<p>先检查仪器发来的数字是什么意思。这里每条记录给出一小段观测中新产生的翻斗次数，按记录标注的观测时刻归属，记录之间不重叠。一条记录带有站号和唯一编号。教学样本已去重，假定设备时钟可靠，所有时刻都采用同一天同一时区。</p>
+<table class="simple"><thead><tr><th>山站</th><th>观测</th><th>到达程序</th><th>新增次数</th></tr></thead><tbody><tr><td>a</td><td>10:01</td><td>10:01</td><td>2</td></tr><tr><td>b</td><td>10:03</td><td>10:03</td><td>3</td></tr><tr><td>c</td><td>10:05</td><td>10:05</td><td>1</td></tr><tr><td>d</td><td>10:04</td><td>10:06</td><td>4</td></tr></tbody></table>
+<p>把表格最后一列遮住，只在观测时间 10:05 之前的行旁画圈。a、b、d 贡献 2 + 3 + 4 = 9 次，共 0.9 毫米。再按到达的那一列圈一次，只圈出 a、b，得到 0.5 毫米。两次求和都没有算错，差别出在选择了哪一只钟。</p>
+<dl class="definitions"><dt>事件时间</dt><dd>事情在来源处发生的时间。d 标着 10:04，适合回答当时下了多少雨。</dd><dt>处理时间</dt><dd>运行某一步计算的机器当时的系统时间。假设收下就算，d 用到 10:06。若排了一分钟队再算，还会变成 10:07。</dd></dl>
+<p>源头采集层接到数据时也可以打一个时间戳，这常称为摄入时间。当传感器没有可靠时钟时，这个近似有用。上表故意把到达和处理放在同一分钟里。要调查到底是无线链路慢还是程序排队久，就要把两者拆开记录。</p>
+<h3>为什么半夜回放会改变答案</h3>
+<p>如果断网一小时，恢复后十秒内补发六十分钟的记录，按处理时间统计，会在十秒内看见一场“暴雨”。按事件时间才能把这些记录重新安放到原来的五分钟里。反过来，若问题是“这一分钟服务器收到了多少请求”，接收时刻恰好是我们要的事实。</p>
+<details class="check"><summary>换了雨量计，连续上报 12、15、16。说明书写的是开机以来累计次数。三次能直接相加吗？</summary><p>不能。后两个间隔的增量是 15 − 12 = 3 和 16 − 15 = 1。第一段还缺上一次基准。若计数突然从 16 变成 2，要先查重启、回绕或乱序，再决定如何计算。时间处理得再准确，也补救不了字段含义读错。</p></details>
+</section>
+<section id="pipeline"><h2><span>02</span>写出下一条到来时该做的事</h2>
+<p>历史分析时，常先把整天的数据搬到仓库，再按站号和五分钟区间分组。想尽快更新屏幕，可以另写一个实时程序处理刚到的记录，等夜间全量重算后用完整结果校正。这类把批量计算、快速计算和查询服务组合起来的设计常称为 <strong>Lambda 架构</strong>。难处在于两套程序必须约定完全相同的去重、时间和缺测规则。</p>
+<p>若实时程序把 10:05 整算进上一格，历史程序把它算入下一格，屏幕每天都会在某些格子上被悄悄改写。一个更容易检验的想法是把历史记录也看成依次到来的事件，让两种输入共用计算规则。历史文件有明确的末尾，实时输入可能永远没有末尾。即使规则相同，实时输入还要决定何时先公布、迟到多久还改。</p>
+<h3>沿 Flink 程序只走一条记录</h3>
+<p>在 Apache Flink 里，数据源（Source）提供输入。一段接收记录并产出结果的处理逻辑叫<strong>算子</strong>。最后接收结果、写往表或文件的组件叫 Sink。算子之间传递的数据在 DataStream API 里表示成一条条有类型的流。同一段计算可以处理有界或无界输入，运行方式会影响执行计划和输出节奏。</p>
+<p>把 d 的原始文本 <code>d,山,10:04,4</code> 拆成字段，把最后一项换成整数，这一步是一进一出的 <code>map</code>。只把通过检查的行送往计数，可以用 <code>filter</code>。一条无线报文里若装着多条记录，要逐条发出，用能产生零到多条输出的 <code>flatMap</code> 很自然。生产系统还要把坏记录和原因留在单独的位置。</p>
+<p>这三步只看当前行就能完成。要记得山站此前已有几次翻斗，需要<strong>状态</strong>。最简单的做法是在纸上给山站、河站各留一个格子。每条记录先按站号寻找格子，再把新来的次数加上去。<code>keyBy</code> 负责按键重组流，让同一键的记录去同一份下游并行任务。<code>sum</code> 或自定义聚合负责更新数字。</p>
+<figure class="plate" id="key12"><figcaption>图 1　这张板书暂时只求启动以来的累计数。把分组键从站号换成观测分钟，观察同一条记录给哪个数字加了几。</figcaption></figure>
+<p class="printcase">图 1　依次收到山 01 分 2 次、河 01 分 5 次、山 03 分 3 次、山 04 分 4 次。按站得到山 9、河 5。按分钟得到 01 分 7、03 分 3、04 分 4。</p>
+<p>键可以是站号，值可以是一个累计数，这种跟键关联的记忆叫<strong>键控状态</strong>。Flink 也允许维护与某个并行实例关联的算子状态，例如一份待处理的输入分片清单。两者在改变并行度时重新分配的依据不同。普通 Java 变量随进程一起消失，要跟着框架做快照和恢复，应使用受管理的状态。</p>
+<details class="check"><summary>山站的状态是 9，河站是 5。能说整个地区下了 1.4 毫米吗？</summary><p>不能这样推。两个地点各自的雨深是 0.9 与 0.5 毫米。区域平均还要定义代表面积和权重。若两个站等权，简单平均为 0.7 毫米。某一站失联时更不能把缺失自动填成零。</p></details>
+</section>
+<section id="windows"><h2><span>03</span>给无限长的流画出有限边界</h2>
+<p>刚才的“从启动算到现在”只有一个起点。站方要的是每五分钟一格。指定一段时间以及哪些记录属于这段时间，就得到了一个<strong>窗口</strong>。以下按观测时刻分配，并先按站号分组。每个站的每扇窗有自己的状态。</p>
+<h3>一条记录能进几扇窗</h3>
+<p>把 10:00 定为刻度 0，单位是分钟。区间 <code>[0,5)</code> 包括起点，排除终点。因此 10:04 在第一格，10:05 整在第二格。长度为五分钟，每五分钟向前移一次，窗与窗首尾相接，叫<strong>滚动窗口</strong>。山站第一格是 9 次，第二格在本例中只有 c 的 1 次。</p>
+<p>若改成每两分钟问一次“过去六分钟怎样”，窗口长度为 6，滑动步长为 2。这叫<strong>滑动窗口</strong>。第 4 分钟满足 0 ≤ 4 &lt; 6、2 ≤ 4 &lt; 8、4 ≤ 4 &lt; 10，会进入三扇窗。起点 −2 的那一扇在 4 结束，恰好将它排除。</p>
+<figure class="plate" id="win12"><div class="interactive"><div class="actions"><button data-win="5">每 5 分看 5 分</button><button data-win="6">每 2 分看 6 分</button><button data-win="2">每 4 分看 2 分</button></div>
+<div class="cut-row"><label for="minute12">观测刻度 <output id="m12">4</output></label><input id="minute12" max="10" min="0" type="range" value="4"/><button id="wr12">复原</button></div></div>
+<div id="bands12"></div><p aria-live="polite" class="response" id="wnote12"></p>
+<figcaption>图 2　竖线是观测时刻。每行标明左闭右开区间。负数表示十点前的分钟，图中保留前后相邻的窗口。</figcaption></figure>
+<p>试第三种设置，移到刻度 3。前一扇在 2 结束，后一扇从 4 才开始，中间有空档。若业务要求每一条都被统计，步长大于窗口长度就要格外小心。窗口重叠时也要当心，把每扇窗的累计数再相加会重复统计。</p>
+<h3>用安静了多久来划界</h3>
+<p>有时要研究一场雨持续多久。可以先作约定，同一站连续十分钟没有新记录就另开一场。设置间隔为十分钟的<strong>会话窗口</strong>，观测分钟是 1、4、18，前两条连成一段，18 单独成段。如果迟到的 11 在旧状态清理前补来，4 到 11、11 到 18 都只差七分钟，两段可能被连成一段。按站分组才能避免河站的雨把山站两段连起来。</p>
+<p>窗口分配解决“属于谁”。<strong>触发器</strong>解决“什么时候输出”。窗口函数决定“用什么算法算”。若只求和，每条到来时就给一份小计加数，通常无需保存每条原文。若要在结束后列出所有观测明细，占用的状态会随记录数增长。是否清理状态还得另定规则。</p>
+<details class="check"><summary>10:05 的 c 已经出现，能断定没有更早的记录了吗？</summary><p>d 就是反例。它的观测时间更早，却在 c 之后才被处理。仅看刚到的一条有什么时间戳，不能判断另一条无线链路还有没有旧记录。</p></details>
+</section>
+<section id="watermark"><h2><span>04</span>那 0.4 毫米还能不能改回去</h2>
+<p>如果永远等下去，屏幕就一直空着。我们需要数据源定期传来一个关于时间进展的判断。例如某个输入发出“已经推进到 10:05:00”，表达的预期是，此前那一段观测大体已到齐，可以尝试结算。Flink 把这样的时间标记称作<strong>水位线</strong>（Watermark）。它是单调向前的进度信号，既不会重新排序记录，也不能强迫无线网络从此不迟到。</p>
+<h3>先读两根刻度，再读一根</h3>
+<p>假定山站有两条输入通道。甲的水位线到了 10:07，乙只到 10:03。现在就公布第一窗，乙后续若送来观测时刻 10:04 的数据，明明还在乙预期的进度以内。下游通常取各活跃输入水位线的<strong>最小值</strong>，此时只到 10:03。等乙也到 10:05，合并进度才到 10:05。</p>
+<p>一个常见办法是跟踪各输入见过的最大事件时间，再留出一段乱序余量。例如最大观测时刻到 10:07，给两分钟余量，进度约到 10:05。Flink 内置的有界乱序策略在毫秒刻度下还会减去 1 毫秒，并按设定周期发出水位线。这个例子用整数分钟演示结果，下面实验允许你直接发进度，无需先生成新的雨量记录。</p>
+<p>给第一窗约定两分钟<strong>允许迟到时间</strong>。用默认事件时间触发方式，合并进度第一次到达窗口末尾附近时先发布。清理前再收到属于这扇窗的记录，更新状态并可再次发布。过了保留期，窗口状态已被清理。若配置了迟到侧输出，就将无法再接纳的旧记录另送复核。</p>
+<figure class="plate" id="rain12"><div class="interactive"><p>起点已有 a、b 和 c。先点“乙到 05”，再送 d。复原后先让乙到 07，再送 d。</p>
+<div class="actions"><button data-water="a">甲前进 1 分</button><button data-water="b">乙前进 1 分</button><button data-water="5">乙到 05</button><button data-water="7">乙到 07</button></div>
+<div class="actions"><button data-water="d">送入 d 的 4 次</button><button data-water="undo">退一步</button><button data-water="reset">复原</button></div></div>
+<div id="progress12"></div><p aria-live="polite" class="response" id="rnote12"></p>
+<figcaption>图 3　只追踪 [10:00, 10:05) 的山站小计。甲从 07、乙从 03 开始。侧输出开启，允许迟到两分钟。退一步用于回看，正常水位线不会倒退。</figcaption></figure>
+<table class="simple"><thead><tr><th>d 到达时合并进度</th><th>第一窗如何处理</th></tr></thead><tbody><tr><td>10:03</td><td>先把 5 加到 9，首次发布即为 0.9 毫米</td></tr><tr><td>10:05</td><td>已经发过 0.5，再发修订值 0.9</td></tr><tr><td>10:07</td><td>旧窗已清理，d 交给旁路复核</td></tr></tbody></table>
+<p>上表第二行的两个数描述同一站、同一窗。下游若把两次发布都当作新增雨量，屏幕会错误地显示 1.4 毫米。可以把站号和窗起点做成结果表的键，按版本用 0.9 替换 0.5。第三行说明屏幕上保留的 0.5 可能还要等历史重算后才修正。</p>
+<aside class="margin"><b>程序里的边界精确到毫秒</b>在这里使用的 Flink DataStream 时间窗中，[10:00, 10:05) 的最大时间戳是 10:04:59.999。默认事件时间触发器在水位线达到这个值时即可触发，允许迟到两分钟时清理定时点为 10:06:59.999。图中只发整分钟信号，因此第一次越过两道界线的是 05 和 07。允许迟到从窗口边界计算，实际墙上时钟走了多久还要看水位线怎样推进。</aside>
+<h3>一条通道从此没有新雨</h3>
+<p>若乙很久不出数据也不推进水位线，最小值会卡住。可以在确认确实空闲后，把它暂时标记为空闲输入，让其他活跃输入推动进度。乙恢复时若带回旧记录，就按当时的迟到规则判断。若所有通道都没有新时间进展，只凭等待未必能触发最后一窗。</p>
+<details class="check"><summary>已见过的最大观测是 10:12，水位线约 10:10。此时来一条 10:09 的观测，就一定被扔掉吗？</summary><p>要先看所属窗和保留规则。若窗口是 [10:05, 10:10)，允许迟到两分钟，10:10 时通常仍能修订。若它属于 [10:00, 10:15)，这扇窗甚至尚未到正常触发点。单看记录比水位线早，得不出所有窗口都拒收的结论。</p></details>
+</section>
+<section id="checkpoint"><h2><span>05</span>断电后，记录和小计要回到同一刻</h2>
+<p>暂时把窗口拿掉，只算累计次数。两条输入甲、乙的开头都是位置 0。甲依次带来 2、4，乙依次带来 3、1。为了恢复，我们想保存一张纸，上面写着“甲下一条从 1 读，乙下一条从 1 读，已累计 5”。前两个位置指出历史取了多少，后面的数字概括这段历史的效果。把一组相互匹配的恢复信息持久保存，称为<strong>检查点</strong>。</p>
+<p>只抄累计数会怎样？若把 5 恢复出来，又从两边的 0 开始，最后得到 5 + 2 + 4 + 3 + 1 = 15。只抄进度，累计数却从 0 开始，就只收到 4 和 1，最后得到 5。正确的值是 10。</p>
+<h3>两条输入的标记来得一早一晚</h3>
+<p>让数据源在各自第一条与第二条之间插入同一个检查点编号的标记，称为<strong>屏障</strong>（Barrier）。在对齐式检查点中，收到甲的标记时，暂缓处理甲标记后面的数据，仍可接收乙标记前面的数据。等乙的标记也到了，这个算子就知道当前状态恰好涵盖两边标记之前的输入。</p>
+<figure class="plate" id="barrier12"><figcaption>图 4　方框内的数字是翻斗增量，竖线是同一次检查点的屏障。比较恢复时使用的两项进度和一项小计。</figcaption></figure>
+<p class="printcase">图 4　甲先交 2，甲屏障到达，甲的 4 暂等。乙交 3 后也到屏障。保存小计 5 和两边的下一位置 1。再处理甲的 4 后断电。恢复 5，重读 4 和 1，最后为 10。</p>
+<p>算子截取这一刻的状态后，可以继续工作，具体持久化过程可异步进行。必须等本次检查点所需的参与方完成并得到协调端确认，才能把它当作完整恢复点。若快照只写到一半，恢复要退回最近一次已经完成的检查点。启用非对齐检查点时，还可以把通道中尚在传输的相关数据一同保存，减少等待对齐的时间，代价是额外的存储和读写。</p>
+<p>这里的<strong>精确一次状态语义</strong>允许某条记录在恢复后再执行。由于状态也退回去了，最后累计里只保留它一次的作用。若每处理一次都给工作人员发一条短信，手机上的短信并不会随检查点撤回。端到端效果还依赖源可重放，以及输出端能用事务配合提交或用稳定键防重。</p>
+<details class="check"><summary>水位线已经到 10:10，能用它找出甲、乙从哪条记录重读吗？</summary><p>水位线描述事件时间进展，不含两条输入各自的恢复位置或计数状态。检查点记录恢复所需的信息。分清两个标记最可靠的办法，是分别写出“什么时候该发布”和“失败后从哪继续”的答案。</p></details>
+</section>
+<section id="runtime"><h2><span>06</span>把一份程序安排到几台机器上</h2>
+<p>画一条流水线。读取和解析各有两份并行实例，按站分组后有三份聚合实例，最后有一份写入实例。相同算子的多个并行实例称为<strong>子任务</strong>。图上共有 2 + 2 + 3 + 1 = 8 个这样的逻辑位置，实际执行时，相邻且兼容的操作还可以串在同一条任务链里。读到一行直接交给解析逻辑就能少一次传递。</p>
+<p>分组时发生变化。甲读取任务可能读到两个站的记录，解析之后要分别送到不同的聚合实例。这个按键重新分送的过程可能跨网络。若山站独占输入量的九成，三份聚合实例里有一份就可能格外忙。增加并行度有助于分散许多不同的键，单个极热的键仍要考虑先分段局部聚合，再按站合并。</p>
+<dl class="definitions">
+<dt>客户端</dt><dd>把用户写的处理逻辑组织成作业并提交。作业运行时的数据由执行端传递。</dd>
+<dt>JobManager</dt><dd>负责协调。Dispatcher 接收作业，JobMaster 管理单个作业的执行与恢复，ResourceManager 协调需要的资源。</dd>
+<dt>TaskManager</dt><dd>运行实际计算任务，管理数据传输和部分本地状态。一个集群可有多个这样的工作进程。</dd>
+<dt>任务槽 Slot</dt><dd>执行端提供的资源分配单位。允许共享槽时，同一作业不同算子的子任务可以共用槽。一个槽不等于一颗独占的 CPU 核。</dd>
+</dl>
+<p>按前例，若所有算子在同一默认槽共享组中、资源规格相容，普通调度下可用三只槽来容纳这条流水线。最高并行度是三。若把写入单独放在另一共享组，它还需另占一只槽。只报“有八个子任务”推不出实际分到了几台机器。</p>
+<h3>把雨量交给三个不同的下游</h3>
+<p>若每次超过约定条件就产生一次通知，属于<strong>事件驱动应用</strong>，要设计重复通知的抑制规则。若按站汇总各时段曲线，属于<strong>数据分析应用</strong>，要关心迟到如何修订。若统一字段、校验时间后持续写到历史仓库，属于<strong>数据流水线</strong>，要能追查漏行、坏行和重复行。三者可以使用同一份输入，输出承诺各不相同。</p>
+<details class="check"><summary>状态一直增大，应先加内存，还是先查哪些键已经没用了？</summary><p>先区分输入增长、窗口重叠、过长的保留时间以及水位线停滞。若一条冷通道让旧窗不能清理，增加内存只会延后故障。恢复语义要求保留的历史也不能随手删掉，先写出迟到、去重和回放承诺再决定清理规则。</p></details>
+</section>
+<section id="wordcount"><h2><span>07</span>在手边运行一份小作业</h2>
+<p>先把翻斗的“次数”还原成一个个词。山站翻两次写作“山 山”，河站翻一次写作“河”。这样每个词只代表一次动作。经典的 WordCount 就能帮我们检查按键累计是否正确。它还没有时间字段，暂时不做窗口。</p>
+<h3>没有集群时，先做一把能核对的尺子</h3>
+<pre><code>from collections import Counter
+
+totals = Counter()
+for line in ["山 河 山", "河 山"]:
+    for station in line.split():
+        totals[station] += 1
+        print(station, totals[station])</code></pre>
+<p>用 Python 3 运行，按输入次序看到山 1、河 1、山 2、河 2、山 3。第一行文字产生三条记录，第二行产生两条。每次只改变一个站的格子。若把 <code>Counter()</code> 的创建移到外层循环内部，每行都会从零开始，这正是跨行状态被意外清空的反例。</p>
+<h3>将相同输入交给 Flink</h3>
+<p>下面选用 Flink 1.20 系列的 Java DataStream API。把代码保存为 <code>RainCount.java</code>。环境对象用来登记计算，<code>fromData</code> 把给出的两个字符串作为有限输入。显式选择流式运行、并行度 1，方便按输入核对每个中间结果。这里没有连接真实的雨量设备。</p>
+<pre><code>import org.apache.flink.api.common.RuntimeExecutionMode;
+import org.apache.flink.api.common.functions.FlatMapFunction;
+import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.util.Collector;
+
+public class RainCount {
+  public static class Split implements
+      FlatMapFunction&lt;String, Tuple2&lt;String, Integer&gt;&gt; {
+    public void flatMap(String line,
+        Collector&lt;Tuple2&lt;String, Integer&gt;&gt; out) {
+      for (String s : line.split(" ")) {
+        if (!s.isEmpty()) out.collect(Tuple2.of(s, 1));
+      }
+    }
+  }
+
+  public static void main(String[] args) throws Exception {
+    StreamExecutionEnvironment env =
+        StreamExecutionEnvironment.getExecutionEnvironment();
+    env.setRuntimeMode(RuntimeExecutionMode.STREAMING);
+    env.setParallelism(1);
+    env.fromData("山 河 山", "河 山")
+       .flatMap(new Split())
+       .keyBy(pair -&gt; pair.f0)
+       .sum(1)
+       .print();
+    env.execute("RainCount");
+  }
+}</code></pre>
+<p>元组 <code>(山, 1)</code> 的第一个字段下标为 0，Java 写成 <code>f0</code>。所以 <code>keyBy</code> 取站号。第二个字段下标为 1，<code>sum(1)</code> 取这个位置的值累加。这里的 1 是字段下标。把 <code>Tuple2.of(s, 1)</code> 里的数值改成 2 再运行，最后山站会到 6，河站到 4，能直接检验这个区别。</p>
+<p>若已有解压的 Flink 1.20 二进制发行包、兼容的 JDK 和个人本地练习环境，在空目录中操作。以下采用 Linux 终端，<code>FLINK_HOME</code> 指向发行包目录。只在自己的练习实例尚未运行时启动它，已有共享课堂集群时按课堂指定入口提交。</p>
+<pre><code>mkdir -p classes
+javac -encoding UTF-8 -cp "$FLINK_HOME/lib/*" \
+  -d classes RainCount.java
+jar cf rain.jar -C classes .
+"$FLINK_HOME/bin/start-cluster.sh"
+"$FLINK_HOME/bin/flink" run -c RainCount rain.jar</code></pre>
+<p>在独立集群模式中，<code>print()</code> 的输出要看执行任务的 TaskManager 标准输出，可在本地发行包的 <code>log</code> 目录查找相应的 <code>.out</code> 文件。提交终端只显示作业完成也属正常。练习结束，只在刚才由你自己启动的独立实例上运行 <code>"$FLINK_HOME/bin/stop-cluster.sh"</code>。输入有末尾，作业读完就结束。</p>
+<p>把练习改回实际雨量时，先把每行转成站号、观测时刻和增量，给事件分配时间戳并定义水位线策略，按站分组，再用五分钟滚动事件时间窗求和，配上允许迟到和侧输出。输入直接给 4 次时就加 4，不能再把整行当成一次。将修订结果写入有版本的结果表，最后与历史文件按同一口径重算的值核对。</p>
+
+</section>
+<section id="replay"><h2><span>08</span>把迟到的四次翻斗送进一段小程序</h2>
+<p>再做一次只靠 Python 3 就能核验的实验。沿用图 3，初始小计是 5。把刚才手动按的按钮逐个写成操作清单。输入中的整数是已经合并好的水位线分钟，字母 d 表示那条 10:04 的观测刚刚到达。为把每个判断看清楚，只处理第一扇窗，忽略其他窗口。</p>
+<pre><code>def replay(actions):
+    water = 3
+    total = 5
+    published = []
+    side = []
+    seen = False
+    for step in actions:
+        if step == "d":
+            if seen:
+                continue
+            seen = True
+            if water &gt;= 7:
+                side.append("d")
+                continue
+            total += 4
+            if water &gt;= 5:
+                published.append(total)
+        else:
+            if step &lt; water:
+                raise ValueError("水位线不能倒退")
+            if water &lt; 5 &lt;= step:
+                published.append(total)
+            water = step
+            if water &gt;= 7:
+                total = None
+    return published, side
+
+
+for steps in [["d", 5, 7], [5, "d", 7], [7, "d"]]:
+    print(replay(steps))</code></pre>
+<p>第一份清单先收到 d，窗口小计变成 9，水位线到 5 时发布一次，得到 <code>([9], [])</code>。第二份先发 5，再来 d 时发 9，得到 <code>([5, 9], [])</code>。两个列表的最后一项相同，发布的次数却不同。若把结果交给一个只会追加行的文件，第二份需要明确标注哪行替代哪行。</p>
+<p>第三份从 3 直接跳到 7。这一步同时跨过发布和清理两个边界。程序先检查有没有跨过 5，再把小计清空，得到 <code>([5], ['d'])</code>。若把条件误写成“新进度等于 5 才发布”，第三份清单看似合法却一条结果都没有。这就是用跳跃输入做边界测试的价值。</p>
+<p>变量 <code>seen</code> 是本实验特意添加的去重记忆，防止编号 d 被重复投递后再加 4。真实应用要决定按什么编号去重，记忆保留多久，恢复后从哪里取回。仅给窗口配置允许迟到，无法识别两条内容相同的记录究竟是网络重传，还是设备确实连续报告两次。</p>
+<details class="check"><summary>把清单换成 [5, 5, "d", "d", 7]，应该发布几次？</summary><p>第一次从 3 到 5 时发布 5。第二次进度仍是 5，没有重新跨过边界。第一个 d 把已有结果修订为 9，第二个 d 被去重。最后 7 清理状态，所以发布两次。将去重检查拿掉，就会得到第三个错误的结果 13。这个小程序是针对一个窗口的手算模型，没有替代实际流系统的分布式状态管理。</p></details>
+</section>
+<section id="practice"><h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-12-1"><h3>1. 两张都说得通的雨量表</h3><p>同一站三条观测的“发生分钟、处理分钟、翻斗次数”依次为 (4, 4, 2)、(5, 5, 1)、(3, 6, 6)。窗口从第 0 分钟开始，长度与步长均为 5。假设历史记录齐全，分别按两种时间算前两格。</p><details><summary>查看推导与自查</summary><p>观测刻度 4 和 3 同属 [0,5)，得到 8 次，下一格只有 1 次。处理刻度只有 4 在第一格，得到 2 次，第二格得到 1 + 6 = 7 次。两种分法总和均为 9。若不相等，检查是否在边界 5 重算或漏算。雨深还要各乘 0.1 毫米。</p></details></article>
+<article class="problem" id="task-12-2"><h3>2. 逐个列出满足不等式的起点</h3><p>窗口宽 7 分钟，步长 3 分钟，起点对齐到 3 的整数倍。第 9 分钟的一条记录会进入哪些窗？第 10 分钟呢？</p><details><summary>查看推导与自查</summary><p>记起点为 s。第 9 分需满足 s ≤ 9 &lt; s + 7，即 2 &lt; s ≤ 9。可取 3、6、9，依次是 [3,10)、[6,13)、[9,16)。第 10 分改为 3 &lt; s ≤ 10，只保留 6、9。窗口长度与步长的比值不能直接当作每条记录的归属数量。</p></details></article>
+<article class="problem" id="task-12-3"><h3>3. 三条输入，一条静默</h3><p>三个活跃输入的水位线到第 8、3、6 分钟。第一窗为 [0,5)，允许迟到两分钟。若将第二条标记为空闲，随后第三条推进到 9，分别发生什么？第二条恢复后送来第 4 分钟的记录呢？</p><details><summary>查看推导与自查</summary><p>开始取最小值得 3。排除空闲输入后取 8 与 6 的较小值 6，已有数据的第一窗可首次输出，仍保留状态。第三条到 9 后合并进度为 8，清理点已经越过。恢复输入不会把已发进度倒退，旧记录若配置了侧输出就可从那里复核。</p></details></article>
+<article class="problem" id="task-12-4"><h3>4. 把两次发布错当成两次观测</h3><p>同一窗口先报 12，后报修订值 17。网络重试使接收次序变成版本 1、版本 2、版本 1。直接相加和仅用最后一次覆盖各得到多少？设计一个可靠写法。</p><details><summary>查看推导与自查</summary><p>相加得到 41，最后覆盖得到 12。正确的最新版是 17。把站与窗口作为主键，将版本与数值一起写入，只让更高版本更新该键。若两个并发写入都先查询再写，仍可能互相覆盖，因此版本条件与更新应由存储端原子执行。</p></details></article>
+<article class="problem" id="task-12-5"><h3>5. 从断电现场找出不一致的快照</h3><p>输入甲为 3、5，乙为 7、9，位置均从 0 开始。检查点记下两边下一位置都为 1，小计却为 15。哪一项很可能越过了屏障？照这张纸恢复的最终值会是多少？</p><details><summary>查看推导与自查</summary><p>两个位置要求小计恰为 3 + 7 = 10。多出的 5 对应甲的第二条。若从 15 再读甲的 5 和乙的 9，最终得 29，比正确的 24 多 5。对齐式检查点应在甲屏障到达后暂缓处理它后面的 5，直到乙的同次屏障也到达并截取状态。</p></details></article>
+<article class="problem" id="task-12-6"><h3>6. 作业按时结束，屏幕却少一站</h3><p>把词频代码里的键改成 <code>pair.f1</code>，每个元组第二项都是 1。程序还能运行吗？如果输出只有一条不断上升的累计序列，增加并行度能否分开山站和河站？</p><details><summary>查看推导与自查</summary><p>这个字段是可用的整数键，语法并没有阻止它。所有记录进入同一个键，累计会从 1 增到 5。即使增加并行度，也只会让相同的键继续流向同一份状态。应先恢复站号字段 <code>f0</code>，再看各站的最终值是否为 3 与 2。程序成功结束只说明执行完成。</p></details></article>
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 12 章，印刷页 237–253。</p>本章程序与时间边界采用 Flink 1.20 文档的<a href="https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/dev/datastream/operators/windows/">窗口与迟到处理</a>、<a href="https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/concepts/stateful-stream-processing/">状态恢复</a>、<a href="https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/concepts/flink-architecture/">运行架构</a>和<a href="https://nightlies.apache.org/flink/flink-docs-release-1.20/api/java/org/apache/flink/streaming/api/environment/StreamExecutionEnvironment.html">执行环境接口</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。视频演示实时输入与算子，时间语义和检查点参考 Flink 官方说明。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1MKyWYAECg/?p=1&amp;t=0">P1　00:00</a></td><td>流处理的基本概念</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1MKyWYAECg/?p=4&amp;t=0">P4　00:00</a></td><td>从词频程序认识算子</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1MKyWYAECg/?p=5&amp;t=36">P5　00:36</a></td><td>持续输入与实时作业</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1fx4y1W7Ff/?p=6&amp;t=9">P6　00:09</a></td><td>下一条消息从哪里继续读</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/">事件时间</a> · <a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/">有状态处理</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="11.html"><small>上一章</small>流计算与 Storm</a><a href="13.html"><small>下一章</small>图计算与 Pregel →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html" aria-current="page"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="12.js?v=2"></script>
+</body></html>

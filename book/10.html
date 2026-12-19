@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="运营人员拿到昨天的骑行明细，先问每个站点借出的车一共骑了多久。刚把数字交过去，对方又问，累计达到 10 分钟的站点有几个？明明刚算出每个站的时长，为什么第二次查询还有任务在跑？要答清楚，得看 Spark 到底保存了什么。">
+<title>Spark 与 RDD · 同一份骑行记录，第二问还得从头算吗？ · 图解大数据</title>
+<link rel="icon" href="symbol.svg" type="image/svg+xml">
+<link rel="stylesheet" href="reader.css?v=2">
+<link rel="stylesheet" href="10.css?v=2">
+</head>
+<body data-chapter="10" id="top">
+<header id="mast"><div class="mastin">
+<a class="brand" href="../index.html" aria-label="图解大数据，回到全书首页"><svg aria-hidden="true" height="26" viewbox="0 0 30 26" width="29"><path d="M2 3Q10 2 15 6Q20 2 28 3V21Q20 20 15 24Q10 20 2 21ZM15 6V24M6 8L11 9M6 12L11 13M19 9L24 8M19 13L24 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"></path></svg>图解大数据</a>
+<span class="volume">第 10 章　Spark 与 RDD</span>
+<div class="tools"><button id="allBooks">全书</button><button id="searchBooks" aria-label="搜索全书" title="搜索全书　Ctrl K"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><span>搜索</span></button><button id="tocBtn" aria-expanded="false" aria-controls="contents">目录</button><button id="type" aria-label="切换阅读字号" aria-pressed="false">字号 <span>A</span></button><button id="print">打印</button></div>
+</div></header>
+<div id="flex"><nav id="contents" aria-label="本章目录">
+<a href="#start" class="home">第 10 章　Spark</a>
+<a href="#ride"><i>01</i><span>先做一张能核对的底稿</span></a>
+<a href="#rdd" class="exam"><i>02</i><span>从三份记录认识 RDD</span></a>
+<a href="#engine" class="exam"><i>03</i><span>程序在哪儿控制，数据在哪儿处理</span></a>
+<a href="#dependency" class="exam"><i>04</i><span>沿着一条记录找阶段边界</span></a>
+<a href="#branches" class="exam"><i>05</i><span>两条支路会合，还要多切一次吗</span></a>
+<a href="#recovery" class="exam"><i>06</i><span>让第二问复用第一问</span></a>
+<a href="#coding"><i>07</i><span>三种写法，三种要交付的结果</span></a>
+<a href="#observe"><i>08</i><span>把纸面上的阶段与运行记录对上</span></a>
+<a href="#practice"><i>09</i><span>独立练习</span></a>
+<a href="#references"><i>10</i><span>教材与参考资料</span></a>
+<div class="note-index"><span class="dot"></span> 课件明确标注的重点<br><a class="practiceLink" href="../classic.html#focus/group10">做本章专项题 →</a></div></nav>
+<main id="start">
+<article><div class="opening"><p class="overline">第 10 章　/　Spark 与 RDD</p><h1>同一份骑行记录，第二问还得从头算吗？</h1>
+<p class="lead">运营人员拿到昨天的骑行明细，先问每个站点借出的车一共骑了多久。刚把数字交过去，对方又问，累计达到 10 分钟的站点有几个？明明刚算出每个站的时长，为什么第二次查询还有任务在跑？要答清楚，得看 Spark 到底保存了什么。</p></div>
+<section id="ride">
+<h2><span>01</span>先做一张能核对的底稿</h2>
+<p>每条记录有两个整数。左边是借车站点编号，右边是这笔骑行的分钟数。例如 <code>(1, 8)</code> 表示从 1 号站借出，骑了 8 分钟。约定只有正时长计入本报告，负数留待查错。先用六条小记录，不需要安装软件。</p>
+<table class="simple"><thead><tr><th>输入份号</th><th>两条记录</th><th>保留的分钟数</th></tr></thead><tbody><tr><td>P0</td><td>(1, 8)　(2, 6)</td><td>8、6</td></tr><tr><td>P1</td><td>(1, −2)　(1, 4)</td><td>4</td></tr><tr><td>P2</td><td>(2, 12)　(3, 7)</td><td>12、7</td></tr></tbody></table>
+<p>沿着 1 号站找，P0 有一笔 8，P1 有一笔 4，共 12。2 号站在 P0 和 P2 各有一笔，共 18。3 号站只有 7。有效骑行共五次，总时长为 12 + 18 + 7 = 37 分钟。达到 10 分钟的是 1、2 号站。</p>
+<p>现在故意把问题看错一次。若对原始每笔骑行直接检查是否达到 10，只会留下 2 号站的一笔 12。1 号站虽然没有一次达到 10，两次加起来却有 12。先筛再加与先加再筛，回答的是两个问题。</p>
+<h3>第二个问题能沿用哪一步</h3>
+<p>第一问要做清理、按站汇总，再把结果交给使用者。第二问从按站汇总后的三行开始，只需筛掉 7，数一数还剩几行。如果原始数据有几十亿行，保留按站算好的结果可能很划算。若下一问改成每站有几次骑行，只有时长总和就不够了。此时可以考虑复用清理后的明细，或一开始就同时累计分钟与次数。</p>
+<p>连续提交多个独立批作业时，前一个作业常把结果写入分布式文件系统，后一个再读。Spark 可以把许多步骤连进一次执行计划，也允许指定哪些中间结果值得保留。代价包括占据工作节点的存储、管理缓存和必要的跨机器传输。只有看清这两问共享哪段工作，才知道该把空间花在哪儿。</p>
+<details class="check"><summary>有人把 −2 取绝对值后加进去，为什么总时长会从 37 变成 39？</summary><p>题设把负数视为待核实的异常。取绝对值会凭空给 1 号站补一笔 2。仅凭数据无法判断负数代表录入错误、撤销还是别的含义。写分布式程序之前先把这条业务规则固定下来，否则处理得再快也会得到另一张表。</p></details>
+</section>
+<section id="rdd">
+<h2><span>02</span>从三份记录认识 RDD</h2><p class="flag">课件 10.3.4　RDD 的设计与运行原理</p>
+<p>把六条记录分成上面三份。每份能由一个任务沿着记录顺序处理，叫作一个<strong>分区</strong>（Partition）。分区是一份逻辑工作范围。两份可以在同一台机器上接连处理，一份也可能在故障后换到别处重新生成。分区号无法直接告诉你机器编号。</p>
+<p>Spark 用一个分布式集合来描述这些记录以及得到它们的办法，称为 <strong>RDD</strong>（Resilient Distributed Dataset，弹性分布式数据集）。先把三个词与我们的底稿对上。</p>
+<dl class="definitions"><dt>数据集</dt><dd>整份骑行记录是一个集合，里面的元素可以是整数、字符串、二元组等。这里每个元素是一笔骑行。</dd><dt>分布式</dt><dd>集合有多个分区，任务可以在不同执行进程里处理各个分区，无须先把所有记录装进一台机器。</dd><dt>弹性</dt><dd>若能重新读到可靠的源数据，并知道每一步如何计算，丢失的一份有机会沿依赖关系重新生成。稍后会看到重算可能只涉及一份，也可能牵动多个上游分区。</dd></dl>
+<p>RDD 的接口把集合看成只读。过滤后会得到一个新的 RDD，原始集合仍可用于追查异常。新集合与原集合之间保留了“按什么规则从哪份数据算来”的关系，这条来路称为<strong>血缘</strong>（lineage）。沿血缘回溯能找上游，往前执行可以生成需要的结果。把所有依赖连起来，就得到有向无环图，简称 DAG。</p>
+<h3>用几行 Scala 表达这张底稿</h3>
+<p>在已经配置好兼容 Java 环境的 Spark 3.5 发行版根目录，可以用 <code>./bin/spark-shell --master 'local[2]'</code> 启动 Scala 交互环境。方括号里的 2 代表本地使用两条工作线程。这个练习用一个进程模拟并行，集群里的进程分工在下一节展开。没有环境时，可以逐行读下面的程序并在图中验证。</p>
+<pre><code>val rows = Seq((1, 8), (2, 6), (1, -2),
+               (1, 4), (2, 12), (3, 7))
+val raw = sc.parallelize(rows, 3)
+val clean = raw.filter(r =&gt; r._2 &gt; 0)
+val totals = clean.reduceByKey((a, b) =&gt; a + b, 2)
+val busy = totals.filter(r =&gt; r._2 &gt;= 10)</code></pre>
+<p><code>val</code> 给一个值取一个以后不再重新赋值的名字。<code>Seq</code> 在本地建立有顺序的小集合。交互环境预先创建了 <code>sc</code>，它是当前的 SparkContext。调用 <code>parallelize</code> 把这个小集合按指定份数交给 Spark。本例六条恰好平均分到三份。真实大文件通常从存储系统并行读取，事先收拢到本地反而会卡在第一步。</p>
+<p>看箭头 <code>r =&gt; r._2 &gt; 0</code>。左边给当前记录取名 r，右边判断第二个字段是否为正。第一个字段写作 <code>r._1</code>。<code>filter</code> 只留下判断为真的记录。<code>reduceByKey</code> 把键相同的值合并，<code>(a,b) =&gt; a+b</code> 说明两份时长怎样合成一份。最后的 2 指定汇总结果有两个分区。</p>
+<h3>写完五行，为什么还没看到 12、18 和 7</h3>
+<p>上述步骤主要描述想得到的 RDD。返回新 RDD 的操作叫<strong>转换</strong>（Transformation）。这里的 filter 和 reduceByKey 都属于转换。Spark 可以先记下依赖，到确实需要结果时再安排具体计算。这种行为叫<strong>惰性求值</strong>。</p>
+<pre><code>totals.collect().sortBy(_._1).toList
+busy.count()</code></pre>
+<p>第一行的 <code>collect()</code> 把各分区的结果送回当前控制程序。返回的是小数组，后面在本地按站点排序再转成列表，得到 <code>List((1,12), (2,18), (3,7))</code>。第二行 <code>count()</code> 只把各分区行数汇总，得到 2。这类要求实际结果或写出结果的操作叫<strong>行动</strong>（Action），也常译作动作。</p>
+<aside class="margin"><b>看清点号左边的类型</b>这里排序发生在 collect 后的小数组上。对整份大 RDD 调用分布式排序，代价和执行图会改变。不要为了在屏幕上排个序就把海量记录全部收回。只想先看几条时，可用 <code>take(5)</code>。</aside>
+<details class="check"><summary>reduceByKey 的名字里也有 reduce，为什么暂时得不到一个数字？</summary><p>它给每个键留一个聚合结果，仍返回可以分区的键值集合。若要把所有有效分钟数合成一个总量，可写 <code>clean.map(r =&gt; r._2).reduce((a,b) =&gt; a+b)</code>。这次 reduce 面对的是整份整数集合，非空样本得到 37。空集合直接 reduce 会失败，要根据业务选择能定义空输入的聚合方式。</p></details>
+</section>
+<section id="engine">
+<h2><span>03</span>程序在哪儿控制，数据在哪儿处理</h2><p class="flag">课件 10.3　运行架构与基本流程</p>
+<p>把刚才的程序搬到集群上。负责执行主程序、持有 SparkContext、安排工作并接收结果的进程叫 <strong>Driver</strong>。当主程序执行到 <code>busy.count()</code>，Driver 需要知道有哪些上游分区、哪些能一起做、最后怎样把各份计数加起来。</p>
+<p>集群管理器负责分配资源，例如第 8 章的 YARN。应用取得资源后，在工作节点上启动它自己的执行进程 <strong>Executor</strong>。一个 Executor 可以用多个线程先后或同时运行很多任务，还能通过内部的块管理组件保留数据。应用结束时，这些执行资源通常也随之释放。</p>
+<p>把两种方向分开画。Driver 与集群管理系统协商资源，与 Executor 通信分发任务、收取状态和小结果。Executor 直接读取存储系统中的数据，在需要时互相取分区片段。若每条明细都经由 Driver 转发，主程序所在机器很快就会扛不住。</p>
+<figure class="plate" id="sparkengine"><figcaption>图 1　申请执行资源、沿依赖创建任务、分区计算、回传部分计数。分区 P0、P1、P2 是三项上游工作。执行进程只有两个也可以分批完成。</figcaption></figure>
+<h3>把监控页的四层名字翻成这次工作</h3>
+<dl class="definitions"><dt>Application，应用</dt><dd>一次运行的 Spark 应用包含 Driver 和为应用分配的执行进程。一个交互会话里先后提出两问，可以仍在同一个应用中。</dd>
+<dt>Job，作业</dt><dd>为取得一次计算结果而提交的一组工作。这里先单独研究第一次 <code>busy.count()</code> 触发的作业。某些操作会分批探查分区或先做取样，一句用户代码也可能涉及多个作业。</dd>
+<dt>Stage，阶段</dt><dd>依赖条件允许时能把若干计算连续放在任务中完成的一组工作。需要先准备好跨分区交换结果的地方，通常形成阶段边界。</dd>
+<dt>Task，任务</dt><dd>交给 Executor 的具体工作单位。这里每个阶段中，对每个需要计算的分区安排一项任务。失败重试会增加尝试次数，机器数量影响同时执行多少项。</dd></dl>
+<p>Driver 内部的 DAGScheduler 追踪依赖并划出阶段，把可运行阶段的一批任务交给 TaskScheduler，后者根据可用执行资源安排运行。运算中，Executor 可直接向其他执行端取所需的 Shuffle 数据。最终 <code>count</code> 可以在各分区先数，再把少量数字交给 Driver 合计。</p>
+<details class="check"><summary>客户端电脑合上盖子，集群中的应用会怎样？</summary><p>先找 Driver。在 YARN 的 client 部署方式下，Driver 在提交端，提交端进程退出或长期失联会影响应用。cluster 方式下，Driver 在集群内的 ApplicationMaster 进程里，提交成功后客户端可以离开。两种方式都要保证 Driver 与执行端能够通信。仅凭“用了 YARN”判断不了提交端能否退出。</p></details>
+</section>
+<section id="dependency">
+<h2><span>04</span>沿着一条记录找阶段边界</h2><p class="flag">课件 10.3.4　第 41–42 页　从分区依赖反推阶段</p>
+<p>暂时只求第二问。假定这是一次从头开始的 <code>busy.count()</code>，没有可用缓存或以前的 Shuffle 输出。先把三个输入分区仍叫 P0、P1、P2，汇总后的两个分区叫 Q0、Q1。整数站号用常见哈希分区器分到两份，这几个正整数恰好可以按奇偶手算。偶数去 Q0，奇数去 Q1。</p>
+<h3>先从 P0 出发</h3>
+<p>P0 有 <code>(1,8)</code> 和 <code>(2,6)</code>。判断 8 是否大于零时，不用等 P1 处理完负数。8 通过检查，就可以继续交给本任务里的局部聚合。一个分区中的记录能连续通过几步操作，省去每一步之间的全局等待，这叫<strong>流水线</strong>。</p>
+<p>接下来要得到 1 号站的总时长。P0 只知道 8，P1 还有 4。得让这两笔在 Q1 相遇。同时，P0 的另一笔 6 却要和 P2 的 12 在 Q0 相遇。画出 P0 的两条去向，就找到了重排数据的原因。</p>
+<table class="simple"><thead><tr><th>清理完的来源</th><th>送到 Q0</th><th>送到 Q1</th></tr></thead><tbody><tr><td>P0</td><td>(2, 6)</td><td>(1, 8)</td></tr><tr><td>P1</td><td>空</td><td>(1, 4)</td></tr><tr><td>P2</td><td>(2, 12)</td><td>(3, 7)</td></tr></tbody></table>
+<p>下游 Q0 取到两笔，合成 <code>(2,18)</code>。Q1 取到三笔，先按站号归组，得到 <code>(1,12)</code> 和 <code>(3,7)</code>。执行过滤后，Q0 有一行符合，Q1 也有一行符合。最后只须算 1 + 1。若把 Q1 整份当成一个站点，会误以为它只产生一种汇总数。</p>
+<h3>怎样判断窄依赖与宽依赖</h3>
+<p>在普通 map、filter 构成的链条里，子分区能直接沿着确定的上游分区取数据。对本例的每个父分区，过滤后的记录只供对应的那个子分区使用。这一类在调度上可沿分区直接追溯的关系叫<strong>窄依赖</strong>。例如几个原分区在不重排的前提下合到一个新分区，也可以是窄依赖。</p>
+<p>本例按站点汇总以前没有相应的分区保证。一个父分区的不同记录可能要去许多目的地，下游要取来自多处的片段。要经过 Shuffle 重新组织的依赖称为<strong>宽依赖</strong>。框架在上游任务里准备分区输出，下游再取回各自需要的片段。</p>
+<p>看图时，既要看一条记录去哪里，也要看分区规则允许其他记录去哪里。P1 清理后只有一条，实际仅送到 Q1，不能据此把这次按键重排改判成窄依赖。还要注意不同操作的具体实现。遇到已经具有目标分区器的输入，某些按键操作可以沿用现有安排。</p>
+<figure class="plate" id="sparkcut"><figcaption>图 2　实线表示当前要追踪的一段。由下游向上寻找边界时，数据箭头仍指向计算结果。从源头前推得到 3 个上游任务和 2 个结果任务，合计 5 项。</figcaption></figure>
+<h3>从答案往回读一遍</h3>
+<ol><li>把手指放在 count 要数的那两个分区上。在结果阶段，Q0、Q1 各有一个任务，可以把站点总时长算完，马上接着筛选和计数。</li><li>继续向前追，两个结果任务都要拿上游发送的 Shuffle 片段。在这里划阶段边界。把发送方的工作放到上一个阶段。</li><li>上游接着向前，按份过滤和准备局部结果都能在原分区内连续完成。到达 P0、P1、P2，不必再切。这个阶段有三项任务。</li></ol>
+<div class="equation"><b>本次逻辑任务数 = 3 + 2 = 5</b><span>前提是两阶段所有分区都需要计算，无可复用结果，也没有额外的采样、重试或推测执行。最后在 Driver 上把两个小计相加，无须再增加一个分布式阶段。</span></div>
+<details class="check"><summary>三个上游分区，两个下游分区，为什么不按 3 × 2 算六项任务？</summary><p>三乘二是表格的格数，描述来源与目的地的组合，有的格子甚至为空。一个上游任务能准备多个目的地的片段，一个下游任务能读取多个来源。把每一行和每一列分别数一次，才是这里的任务数。</p></details>
+</section>
+<section id="branches">
+<h2><span>05</span>两条支路会合，还要多切一次吗</h2><p class="flag">课件第 42 页　map 与 union 的流水线</p>
+<p>把第 42 页的编号写在纸上，只看 <strong>7 → 9 → 13</strong>。分区 7 经过 map 形成 9，结果又被 union 接到输出中的 13。只要这条路径上的输入已就绪，计算 13 的任务就可以接着处理来自 7 的记录。旁边的 8 经过另一项 map 得到 10。仅因为这两步画在同一排，不能要求 9 一定等 10 完成才能继续。</p>
+<p>给这几条线换一组可运行的数据。另一个片区有两份骑行记录，都需要单独汇总。上游仍用本章的三个分区算东区，另用两份输入算西区。两边各按自己区域里的站号分成两个分区，给汇总结果打上区域标签后拼接。</p>
+<pre><code>val west = sc.parallelize(Seq((1, 5), (1, 15), (4, 8)), 2)
+val westTotals = west.reduceByKey(_ + _, 2)
+val eastRows = totals.map(t =&gt; ("东", t._1, t._2))
+val westRows = westTotals.map(t =&gt; ("西", t._1, t._2))
+val both = eastRows.union(westRows)
+both.count()</code></pre>
+<p>东区有三个站点，西区有两个，站号 1 在两地各出现一次。普通 union 保留这五行，不会自动消除同号或相同行。这里的 map 把每条汇总记录变成一个三元组，普通拼接时左右两边各有两份，结果有四个分区。第一个输出分区沿着左边第一份继续计算即可。</p>
+<figure class="plate" id="sparksplit">
+<div class="interactive">
+<p>从最下方的 count 开始倒着查。点每条边，标出你认为必须发生 Shuffle 的位置。再填写本次逻辑任务总数。假定从头执行，所有分区都要读。</p>
+<div class="skbranch"><div><b>东区 · 输入 3 份</b><button type="button">① 按站汇总为 2 份</button><button type="button">② 加东区标签</button></div><div><b>西区 · 输入 2 份</b><button type="button">③ 按站汇总为 2 份</button><button type="button">④ 加西区标签</button></div></div>
+<div class="skjoin"><button type="button">⑤ union 拼成 4 份</button><p>↓ count</p></div>
+<div class="controls"><label>任务数 <input id="sktotal" inputmode="numeric" max="100" min="1" step="1" type="number"/></label><button id="skjudge" type="button">核对我的划分</button><button class="quiet" id="skclear" type="button">擦掉标记</button></div>
+<p class="response" id="skverdict" role="status"></p>
+</div><figcaption>图 3　东路三份、西路两份，各独立按站汇总为两份。沿各自的 map 继续接入 union，得到四份，再 count。纸上可以画两列，在必须交换数据的连线上画一道横线。</figcaption>
+</figure>
+<details class="check"><summary>把两条支路的答案分开算一遍</summary><p>两次按站点汇总各有自己的 Shuffle，分别产生一个上游阶段，任务数为 3 与 2。末端四个分区各需要一项结果任务，接收对应的汇总数据、贴标签、计数。总计三个阶段、3 + 2 + 4 = 9 项任务。两个上游阶段在资源允许时可独立运行。末端 count 的数值是 5，和任务数 9 含义不同。</p><p>如果先前已经运行过 totals 并且其 Shuffle 输出还可用，重新在同一个交互窗口运行后面几行，监控里就可能少见前三项工作。这里的推演条件是新应用中首次求值。</p></details>
+<h3>把 map 换成 mapValues 会怎样</h3>
+<p>带键集合可以记录自己是按哪套规则分区的。<code>mapValues(v =&gt; v * 60)</code> 只把总分钟数换算成秒，键没变，原来的分区规则也能保留。普通 <code>map</code> 允许改键，框架通常不会替你假设新旧分布仍兼容。</p>
+<p>如果两边都带着相同的分区器，某些 union 实现可以按对应编号拼接，输出分区数可能仍为 2。两张已经按相同规则排好的键值表做 join 时也可以逐分区配对。判断边界时要同时看运算、输入的分区器和结果要求。想核实，可以在交互环境查看 <code>totals.partitioner</code>、<code>eastRows.partitioner</code> 和 <code>both.getNumPartitions</code>。</p>
+</section>
+<section id="recovery">
+<h2><span>06</span>让第二问复用第一问</h2><p class="flag">课件 10.3.4　血缘、持久化与分区恢复</p>
+<p>现在回到起初的疑问。把两个问题都指向同一份 <code>totals</code>，希望算第一问时把站点总数留在执行端。另开一次交互会话，从建立 raw、clean 开始，执行以下顺序。</p>
+<pre><code>val saved = clean.reduceByKey(_ + _, 2).cache()
+saved.collect().sortBy(_._1).toList
+saved.filter(_._2 &gt;= 10).count()
+saved.unpersist()</code></pre>
+<p>第一行的 <code>cache()</code> 标记这个 RDD 在计算出来时值得保留。此刻还未遍历数据。第二行 collect 需要所有结果分区，在计算过程中尝试把它们保存下来。第三行仍要判断和计数，只是能沿用已经保留的站点总时长。最后一行告诉 Spark 可以释放这份缓存。这里假设缓存容量足够，执行期间没有被挤出。</p>
+<p>想象 Q1 那份缓存消失了。Q0 还在，可以直接取出 18。要重建 Q1 的 12 和 7，先找三个来源准备好的 Shuffle 片段。它们若都可用，就重新聚合 Q1，不用再扫六条明细。若 P1 的整份 Shuffle 输出也不可用，需要重新读到 P1 的两条记录，过滤掉 −2，补出站点 1 的 4。这个过程依靠血缘追溯。</p>
+<figure class="plate" id="skrestore">
+<div class="interactive">
+<p>第一问已算完。现在手动使一份或几份中间数据失效，再算第二问。每次试验都从同一份成功记录出发。已勾选的材料仍可用。</p>
+<fieldset><legend>按站汇总后的缓存</legend><label><input checked="" type="checkbox"/>Q0</label><label><input checked="" type="checkbox"/>Q1</label></fieldset>
+<fieldset><legend>上游 Shuffle 输出</legend><label><input checked="" type="checkbox"/>P0</label><label><input checked="" type="checkbox"/>P1</label><label><input checked="" type="checkbox"/>P2</label></fieldset>
+<label><input checked="" id="sksource" type="checkbox"/>所有原始分区仍可重新读取</label>
+<div class="controls"><button id="skask" type="button">再问一次</button><button class="quiet" id="skloss" type="button">丢失 Q1 与 P1</button><button class="quiet" id="skback" type="button">全部恢复</button></div>
+<p class="response" id="skreason" role="status"></p>
+</div><figcaption>图 4　按保留材料推理恢复路径。这里把每个 P 的全部 Shuffle 输出作为一个整体。若需要重建任一 Q，就要求所有 P 的分区输出可取。计数包含新一轮结果任务，不含发现失败时的额外尝试。</figcaption>
+</figure>
+<p>即使没有显式 cache，Spark 也可能保留已有 Shuffle 输出供复用。因此“第二次一定全部重做”和“写了 cache 就再也没有任务”都经不起这个实验。这里的判断依据是下一问需要哪些分区，以及它们的上游材料是否还在。</p>
+<p>默认 RDD 缓存在容量紧张时可能容不下所有分区。可以评估 <code>persist</code> 的存储级别，允许放不进内存的分区留在本地磁盘。若依赖链很长、重算代价很高，还可以把结果做成可靠存储上的检查点，成功物化后截短后续回溯路径。缓存、检查点和正式业务输出各有用途。</p>
+<details class="check"><summary>源文件被替换以后，靠血缘能保证恢复昨天的结果吗？</summary><p>不能保证。血缘提供生成规则，回溯到变化后的源，可能算出今天的数字。读取外部可变状态、未经控制的随机值也可能造成同样的问题。需要可追溯的输入版本、稳定的计算规则或可靠检查点。这里的实验只判断重算依赖，不模拟不同输入版本。</p></details>
+</section>
+<section id="coding">
+<h2><span>07</span>三种写法，三种要交付的结果</h2>
+<h3>每站的平均骑行时长</h3>
+<p>先把底稿改写一列。每次有效骑行给站点贡献一个二元组（分钟数，次数）。用 mapValues 给每个分钟数补一个 1，按键归约时分别加两列。这里用 Long 整数累加，在最后求平均时再转成浮点数。</p>
+<pre><code>val unit = clean.mapValues(m =&gt; (m.toLong, 1L))
+val sums = unit.reduceByKey((x,y) =&gt;
+  (x._1 + y._1, x._2 + y._2), 2)
+val avg = sums.mapValues(p =&gt; p._1.toDouble / p._2)
+avg.collect().sortBy(_._1).toList</code></pre>
+<p>先读内层的值。1 号站有 <code>(8,1)</code>、<code>(4,1)</code>，合成 <code>(12,2)</code>，均值 6。2 号均值 9，3 号均值 7。全体骑行均值为 37 ÷ 5 = 7.4，三个站点均值的简单平均却约为 7.33。前者每笔等权，后者每站等权。</p>
+<p>也可以先 <code>groupByKey</code> 拿到某站所有时长，再逐个求和。若只需要总量与次数，<code>reduceByKey</code> 可以在上游先把局部的和与次数折叠，减少要交换的记录。若需要保留每笔记录的完整顺序，还要额外定义排序条件，按键分组本身没有承诺时间顺序。</p>
+<h3>维修备注里每个词出现几次</h3>
+<p>一行备注可能列几个用空格分开的代号。map 对每行返回一个数组，三行仍是三个数组。<code>flatMap</code> 会把每行产生的多个元素摊开，交给下一步逐词处理。</p>
+<pre><code>val lines = sc.parallelize(Seq("brake bell", "bell", "brake lamp"), 2)
+val words = lines.flatMap(s =&gt; s.split(" ")).filter(_.nonEmpty)
+val freq = words.map(w =&gt; (w, 1)).reduceByKey(_ + _, 2)
+freq.collect().sortBy(_._1).toList</code></pre>
+<p>输入三行，拆成五个词，最后三个不同的键。bell 和 brake 各两次，lamp 一次。把这几行与第 7 章的报警计数放在一起，拆词、发出键值对、按键聚合依然清楚可见。实际资料会有大小写、标点与多种空白字符，应先约定清洗规则。</p>
+<h3>同一张报表也可以用 SQL 表达</h3>
+<p>当数据的列名和类型已经明确，可以把它组织成带结构的 DataFrame。Spark SQL 能分析过滤和聚合等表达式，选择具体的执行方式。在 spark-shell 中执行下列片段，把结果与第一问对照。</p>
+<pre><code>import spark.implicits._
+raw.toDF("station", "minutes").createOrReplaceTempView("rides")
+spark.sql("""
+  SELECT station, SUM(minutes) AS total
+  FROM rides
+  WHERE minutes &gt; 0
+  GROUP BY station
+  HAVING SUM(minutes) &gt;= 10
+""").show()</code></pre>
+<p>WHERE 在明细上排除非正时长，HAVING 在分组以后检查总量。应该看到两行，分别是 1 号站 12 与 2 号站 18。没有 ORDER BY，核对内容即可。SQL 的物理计划可能采用额外策略，不能把上文 RDD 的五项任务直接照搬过去。</p>
+</section>
+<section id="observe">
+<h2><span>08</span>把纸面上的阶段与运行记录对上</h2>
+<p>先在新的应用中只运行一次第二问，减少先前动作对观察的影响。执行前可查看 <code>busy.toDebugString</code> 追溯依赖，找 <code>ShuffledRDD</code> 附近的分支，再看 <code>clean.getNumPartitions</code> 和 <code>busy.getNumPartitions</code>，分别应为 3 和 2。调试字符串的缩进、类名与编号会随版本变化。</p>
+<p>应用运行期间，在 Driver 所在主机查看 Spark Web 界面，常用初始端口为 4040，若被占用可能顺延。集群可能要通过管理页面提供的入口查看。先从 Jobs 找到对应的 count，再进 Stages 对照各阶段任务数。Tasks 表里若一项比其他项慢很多，看同一行的输入量、Shuffle 读写量和运行时间。Storage 里查看要复用的分区究竟存了多少。</p>
+<p>要从交互练习走到独立程序，就把上述核心运算放进应用的入口。下面是一个只输出站点数的 Scala 示例。编译打包时使用与实际 Spark 发行版匹配的 Scala 二进制版本与 Spark 依赖。文件保存为 <code>Rides.scala</code>，以下示范假定已打包出 <code>rides.jar</code>。</p>
+<pre><code>import org.apache.spark.sql.SparkSession
+object Rides {
+  def main(args: Array[String]): Unit = {
+    val session = SparkSession.builder.appName("Rides").getOrCreate()
+    try {
+      val sc = session.sparkContext
+      val xs = Seq((1,8),(2,6),(1,-2),(1,4),(2,12),(3,7))
+      val input = sc.parallelize(xs, 3)
+      val total = input.filter(_._2 &gt; 0).reduceByKey(_ + _, 2)
+      println(total.filter(_._2 &gt;= 10).count())
+    } finally {
+      session.stop()
+    }
+  }
+}</code></pre>
+<pre><code>./bin/spark-submit --class Rides --master 'local[2]' rides.jar
+./bin/spark-submit --class Rides --master yarn --deploy-mode cluster rides.jar</code></pre>
+<p>第一条供本机验证，第二条要求已配置可用的 YARN 集群，二选一即可。主程序打印的 2 出现在 Driver 的输出里。cluster 模式下要去集群侧找对应日志。资源管理还可以使用 Spark 自带的 Standalone 或 Kubernetes 等方式，选用时以实际版本和部署环境为准。</p>
+<p>回顾整套工具。Spark Core 提供基本的调度、分布式计算和存储能力。结构化报表可交给 Spark SQL。持续到来的骑行事件可用 Structured Streaming 描述增量计算，旧课程中也常见基于离散流的 Spark Streaming。预测需求可以接入 MLlib。把站点作为顶点、行程作为边，就能讨论图计算与 GraphX。共同底层使几种计算有机会共享数据处理步骤，各自仍有适用的接口和执行策略。</p>
+</section>
+<section id="practice">
+<h2><span>09</span>独立练习</h2>
+<article class="problem" id="task-10-1"><h3>1. 过滤放在哪里</h3><p>两份输入分别为 <code>[(4,6),(5,12)]</code> 和 <code>[(4,6),(5,-3),(6,10)]</code>。只计正时长。求总时长至少 10 的站点数，同时求单次至少 10 的骑行笔数。写出两条转换路径，并指出哪一步真正要求结果。</p><details><summary>查看推导与自查</summary><p>先按时长大于零过滤。按站求和得到 4 号 12、5 号 12、6 号 10，随后筛选总时长至少 10，count 得 3。另一条路径在有效明细上筛选单次时长至少 10，留下 12 和 10，count 得 2。</p><p>两个 count 分别要求结果。前一路需要同键聚合，后一路可以在各自输入分区内计数。若用大于号误替代大于等于号，两个答案都会少 1。</p></details></article>
+<article class="problem" id="task-10-2"><h3>2. 三种数量恰好都不同</h3><p>五个输入分区，依次执行 flatMap、filter、map 形成键值对，再按键求和为三个分区，mapValues 换单位，最后 count。只有按键求和需要重排。无复用和重试。两台 Executor 各能同时跑两项任务。求阶段数、任务数、理想最少轮数。</p><details><summary>查看推导与自查</summary><p>上游在五份输入内连续拆分、过滤、形成键值对并准备 Shuffle。下游三份接收并聚合、换单位、数行。两阶段共 5 + 3 = 8 项任务。四个并发位置完成上游至少两轮，下游另需一轮。</p><p>按每项等时、阶段间等待、忽略调度开销的模型，最少三轮。直接除 8 ÷ 4 会漏掉上游第二轮只有一项、其余位置必须等阶段完成的限制。每份有多少条记录则未给出。</p></details></article>
+<article class="problem" id="task-10-3"><h3>3. 两次分组的键变了</h3><p>八份明细先按站点汇总为四份。每条结果再用本地小字典把站点换成城区，按城区求和为两份，最后收回小结果。假设两次聚合都实际产生 Shuffle。画出边界并计算任务数。若中间一份站点汇总非常慢，哪些步骤可能受到影响？</p><details><summary>查看推导与自查</summary><p>从 collect 逆推，最后两份要看城区重排的数据。往前是四份任务，每份接收站点片段、求和、改成城区键，再送出第二次 Shuffle。最前面有八份输入任务。三阶段共 8 + 4 + 2 = 14 项。</p><p>中间有一项尚未备好输出，下游城区阶段可能整体等待。先看慢任务的 Shuffle 读取量与其他同阶段任务有无显著差异，再看执行节点和重试信息。把站点换成城区会改变同键归属，旧分区安排不能自动满足新要求。</p></details></article>
+<article class="problem" id="task-10-4"><h3>4. 一边已经排好了</h3><p>订单按客户号分成四份，已有分区器 P。客户表有三份，尚无相应分区器。用同一个 P 做普通 RDD 等值 join，再 mapValues 并 count。假设订单四份已缓存且可用，客户表需 Shuffle。画出哪些数据必须重排，并算本次新任务数。</p><details><summary>查看推导与自查</summary><p>客户表三份各需一项上游任务，把记录按 P 发往四个目标。订单已满足同一分区规则，四个下游任务可各取一份订单，配对来自客户表的对应片段，继续变换值并计数。</p><p>因此新增 3 + 4 = 7 项。订单一侧的四份由结果阶段直接利用，无须凭空再加四项发送任务。若只知道两表都分成四份，却不知道键和分区规则一致，就无法推出这个结论。</p></details></article>
+<article class="problem" id="task-10-5"><h3>5. 第二次查询用了哪些材料</h3><p>首次完整聚合有六个输入分区，输出三个分区并成功缓存。第二问遍历全部结果分区。分三次独立讨论，全部缓存可用、仅 Q2 缓存失效但上游输出完整、Q2 失效且两个上游输出也丢了。按图 4 模型计算要重建多少站点汇总、重新处理多少原始分区、成功任务数各为多少。</p><details><summary>查看推导与自查</summary><p>三次都需要三项结果任务读取各分区并执行新查询。第一种无需重建任何汇总，也不扫原始分区，合计 3 项。第二种只需重建 Q2，现有片段足够，在对应结果任务中完成，仍为 3 项。</p><p>第三种先补两份缺失的上游输出，再在结果阶段重建 Q2，合计 2 + 3 = 5 项。这里没有计入发现丢失时可能已经失败的尝试。若原始分区也不可恢复，不能只靠这些数字承诺一定成功。</p></details></article>
+<article class="problem" id="task-10-6"><h3>6. 为什么多台机器都算完了，程序却在最后退出</h3><p>十个输出分区各约 150 MiB，最终要给外部系统一份明细目录。Driver 只剩约 600 MiB 可用空间，程序最后调用 collect。先估算风险，再给出两个分别满足“只想看样本”和“要完整交付”的修改方法。</p><details><summary>查看推导与自查</summary><p>合计约 1,500 MiB，已经超过 600 MiB。序列化表示、还原后的对象以及运行开销都可能进一步改变内存需求。还可能先触发返回结果大小限制。去查 Driver 端报错及结果大小，不能只看执行节点的空闲内存。</p><p>只看样本用 <code>take(10)</code> 等限制返回量。完整交付可以把各分区写往新的分布式输出目录，例如对字符串 RDD 使用 <code>saveAsTextFile</code>，再核对文件数、行数和抽样内容。把所有分区强行压到一台机器仍可能形成新的瓶颈。</p></details></article>
+
+</section>
+<section id="references"><h2><span>10</span>教材与参考资料</h2><p>《大数据技术原理与应用》第 4 版，第 10 章，印刷页 193–224。重点对照课件第 20、41–42 页的运行架构和阶段划分。</p>核对 <a href="https://spark.apache.org/docs/3.5.6/rdd-programming-guide.html">Spark 3.5.6 的转换、Shuffle 与持久化</a>、<a href="https://spark.apache.org/docs/3.5.6/running-on-yarn.html">YARN 的两种提交模式</a>和<a href="https://spark.apache.org/docs/3.5.6/monitoring.html">运行监控入口</a>。<h3>按问题回看视频</h3><p>哈喽鹏程系列公开课。可把监控界面的 Stage 与第 42 页的分区图对照阅读。</p><table class="simple"><thead><tr><th>分集与时间</th><th>学习线索</th></tr></thead><tbody><tr><td><a href="https://www.bilibili.com/video/BV1vs421g7Eo/?p=1&amp;t=0">P1　00:00</a></td><td>Spark 的使用场景</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1vs421g7Eo/?p=2&amp;t=285">P2　04:45</a></td><td>从转换关系理解 RDD</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1vs421g7Eo/?p=2&amp;t=570">P2　09:30</a></td><td>按依赖恢复丢失分区</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1vs421g7Eo/?p=3&amp;t=37">P3　00:37</a></td><td>Driver 与执行端如何分工</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1vs421g7Eo/?p=4&amp;t=32">P4　00:32</a></td><td>两种提交方式</td></tr><tr><td><a href="https://www.bilibili.com/video/BV1vs421g7Eo/?p=5&amp;t=288">P5　04:48</a></td><td>顺着监控视图读 Stage</td></tr></tbody></table><h3>延伸阅读</h3><p><a href="https://spark.apache.org/docs/latest/cluster-overview.html">集群角色</a> · <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html">RDD 编程指南</a></p></section></article>
+<footer class="end"><div class="utility"><a href="#start">回到章首 ↑</a><a href="../index.html#chapters">全书目录</a><a href="../classic.html#drills">题库与本机资料</a></div><div class="nextchap"><a href="09.html"><small>上一章</small>数据仓库 Hive 与 Impala</a><a href="11.html"><small>下一章</small>流计算与 Storm →</a></div></footer></main></div>
+<dialog id="atlas" aria-label="全书目录与搜索"><div class="atlasBox">
+<div class="search-row"><input id="findWord" aria-label="搜索全书" type="search" placeholder="搜索术语、例题和知识点" autocomplete="off"><button id="closeAtlas" class="quiet">关闭</button></div>
+<div id="allchapters"><a href="01.html"><i>01</i>大数据概述</a>
+<a href="02.html"><i>02</i>Hadoop 架构与部署</a>
+<a href="03.html"><i>03</i>分布式文件系统 HDFS</a>
+<a href="04.html"><i>04</i>分布式数据库 HBase</a>
+<a href="05.html"><i>05</i>NoSQL 数据库</a>
+<a href="06.html"><i>06</i>云数据库与 UMP</a>
+<a href="07.html"><i>07</i>MapReduce 批处理</a>
+<a href="08.html"><i>08</i>YARN 与架构演进</a>
+<a href="09.html"><i>09</i>数据仓库 Hive 与 Impala</a>
+<a href="10.html" aria-current="page"><i>10</i>Spark 与 RDD</a>
+<a href="11.html"><i>11</i>流计算与 Storm</a>
+<a href="12.html"><i>12</i>Flink 有状态流处理</a>
+<a href="13.html"><i>13</i>图计算与 Pregel</a>
+<a href="14.html"><i>14</i>大数据应用与可视化</a>
+<a href="15.html"><i>15</i>电商数据分析实战</a></div><div id="results" hidden></div></div></dialog>
+<script src="lookup.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="10.js?v=2"></script>
+</body></html>

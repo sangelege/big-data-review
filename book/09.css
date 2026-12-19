@@ -1,0 +1,12 @@
+
+#wh-days [data-wh-files]{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;margin:.95em auto;text-align:center;max-width:490px;font:15px/2 var(--mono)}
+#wh-days [data-wh-files] span{color:#5a6867;background:#eef0ef;border-bottom:2px solid transparent}
+#wh-days [data-wh-files] span.wh-on{background:#def0e8;color:#075b50;border-color:var(--tone)}
+#wh-join .actions,#wh-write .actions{margin:.7em 0}
+#wh-plan .wh-parallel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em;font-size:.91em;line-height:1.6;text-align:center}
+#wh-plan .wh-parallel>div{padding:.58em .25em;border-block:1px solid var(--line)}
+#wh-plan .wh-parallel>div:last-child{grid-column:1/-1;background:#eef5f1;color:var(--tone)}
+#wh-plan .wh-parallel small{display:block;color:var(--muted)}
+#wh-join [data-wh-detail] :is(th,td){overflow-wrap:anywhere}
+
+@page{@bottom-center{content:"09　 /　 " counter(page)} @top-right{content:"第 9 章　数据仓库 Hive 与 Impala"}}
