@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="description" content="图解大数据，15 章交互式教程。用 HDFS、MapReduce、Spark 等动手实验和自测理解分布式系统。">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" type="image/svg+xml" href="./assets/mark.svg"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>图解大数据 · 交互式教程</title>
+<link rel="stylesheet" href="./assets/reader.css?v=1"><link rel="stylesheet" href="./assets/site.css?v=1"></head>
+<body class="cover">
+<header id="bookhead"><div class="topbar">
+<button id="hamb" data-action="menu" aria-label="打开全书目录"><i data-icon="menu"></i></button>
+<a class="wordmark" href="#cover" aria-label="图解大数据 封面"><svg width="35" height="34" viewBox="0 0 42 40" role="img" aria-label="数据块"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 2L31 8 20 14 9 8Z" fill="#21b7a2"/><path d="M9 8v11l11 6 11-6V8M20 14v11M2 19v10l10 6 8-5 9 5 11-6V19M2 19l10 6v10m17 0V25l11-6"/><path d="M12 25l4-2m13 2-4-2M2 19l4-2m34 2-5-3"/></g></svg><b>图解大数据</b></a>
+<span id="where"></span><div class="tools">
+<button data-action="theme" class="readOnly" aria-label="切换深浅色" title="切换深浅色" id="theme"><i data-icon="moon"></i></button>
+<button class="query" data-action="lookup" aria-label="全书搜索"><i data-icon="search"></i><span>查找</span><kbd>Ctrl K</kbd></button>
+<button data-action="search" aria-label="习题中心"><i data-icon="test"></i><span>习题</span></button>
+<button id="deviceBtn" data-device title="本机资料" aria-label="本机资料导入和管理"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span id="devTag">本机导入</span></button><button data-action="review" id="review" aria-label="学习记录"><i data-icon="chart"></i><span id="master">0 / 15</span></button>
+<button id="tocOpen" data-action="toc" aria-label="打开本章目录"><i data-icon="list"></i></button>
+</div></div><div id="meter"></div></header>
+<section id="home">
+<div id="sky"><canvas id="stars" aria-hidden="true"></canvas>
+<div id="map"><svg class="orbits" viewBox="0 0 1000 580" aria-hidden="true">
+<g fill="none" stroke-linecap="round">
+<ellipse cx="504" cy="278" rx="399" ry="220" transform="rotate(-6 504 278)" stroke="#709b98" opacity=".54" stroke-width="1.5"/>
+<ellipse cx="504" cy="278" rx="394" ry="215" transform="rotate(-6 504 278)" stroke="#547776" opacity=".46" stroke-width="4" stroke-dasharray="110 13 8 23 275 17 65 19 27 14"/>
+<ellipse cx="504" cy="278" rx="407" ry="227" transform="rotate(-6 504 278)" stroke="#a1c8be" opacity=".26" stroke-width="1.6" stroke-dasharray="4 9"/>
+<ellipse cx="504" cy="278" rx="421" ry="188" transform="rotate(13 504 278)" stroke="#c3bb95" opacity=".31"/>
+<ellipse cx="504" cy="278" rx="351" ry="218" transform="rotate(-20 504 278)" stroke="#688c96" opacity=".39" stroke-dasharray="4 4 45 9"/>
+</g><g fill="#f2d594"><circle cx="653" cy="64" r="3"/><circle cx="449" cy="486" r="3.4"/><circle cx="198" cy="218" r="2.8"/></g></svg>
+<div class="astronaut"><svg viewBox="0 0 380 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="一名太空探索者捧起发光的数据块，四周散布着小卫星">
+<defs>
+ <linearGradient id="suit" x1="0" y1="0" x2=".92" y2=".5"><stop stop-color="#7799a0"/><stop offset=".26" stop-color="#c5d9ce"/><stop offset=".65" stop-color="#fff1c8"/><stop offset="1" stop-color="#e9ab61"/></linearGradient>
+ <linearGradient id="sh" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#477782"/><stop offset=".52" stop-color="#225366"/><stop offset="1" stop-color="#133343"/></linearGradient>
+ <linearGradient id="aqua" x1="0" y1=".2" x2="1" y2=".7"><stop stop-color="#31c7b5"/><stop offset=".5" stop-color="#258f92"/><stop offset="1" stop-color="#226374"/></linearGradient>
+ <radialGradient id="glass" cx=".3" cy=".35" r=".7"><stop stop-color="#17394d"/><stop offset=".47" stop-color="#0b243b"/><stop offset=".8" stop-color="#143e53"/><stop offset="1" stop-color="#238397"/></radialGradient>
+ <radialGradient id="flare"><stop stop-color="#98fff0" stop-opacity=".55"/><stop offset="1" stop-color="#26dfc5" stop-opacity="0"/></radialGradient>
+ <g id="bolt"><circle r="3.3" fill="#7b968d" stroke-width=".9"/><path d="M-2 0h4" stroke-width="1"/></g>
+ <g id="tube" fill="none" stroke-linecap="round"><path d="M0 0C42 33 98 -21 57 -61" stroke="#102937" stroke-width="15"/><path d="M0 0C42 33 98 -21 57 -61" stroke="#91b6ad" stroke-width="10"/><path d="M0 0C42 33 98 -21 57 -61" stroke="#173641" stroke-width="10" stroke-dasharray="2 4"/></g>
+ <g id="tile"><path d="M0 -16 27 -2 0 12 -27 -2Z" fill="#f7d783"/><path d="M-27 -2V24L0 38V12Z" fill="#ef9a4e"/><path d="M27 -2V24L0 38V12Z" fill="#b85f37"/><path d="M-18 -2 0 7 18 -2M-20 12l11 6" fill="none" stroke="#fff2ac" stroke-width="2"/></g>
+</defs>
+<g opacity=".8" fill="none" transform="rotate(-13 190 320)">
+ <ellipse cx="188" cy="325" rx="182" ry="38" stroke="#d9b87b" stroke-width="1.2" stroke-dasharray="178 8 28 6 76 17"/>
+ <ellipse cx="188" cy="325" rx="167" ry="33" stroke="#65bab5" stroke-width="3" opacity=".45"/>
+ <ellipse cx="188" cy="325" rx="173" ry="35" stroke="#ffdc96" opacity=".76"/>
+ <ellipse cx="188" cy="325" rx="140" ry="27" stroke="#64bab4" stroke-width="1.5" stroke-dasharray="3 7"/>
+ <circle cx="9" cy="330" r="4.6" fill="#ffd181"/><circle cx="347" cy="311" r="3.5" fill="#91f9df"/>
+</g>
+<g transform="rotate(8 196 203)" stroke="#0a2834" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M252 205L269 48" fill="none" stroke="#efc680" stroke-width="3"/><path d="M249 171L264 84" stroke="#aabfbc" stroke-width="5"/><circle cx="269" cy="48" r="5" fill="#ffc475" stroke-width="1.6"/>
+ <path d="M196 125L269 106Q292 107 294 126L304 212Q303 226 286 232L232 245Z" fill="url(#suit)"/>
+ <path d="M264 120L283 117 297 210 279 218Z" fill="url(#sh)"/>
+ <path d="M273 132L282 130M274 141L283 139M275 150L284 148M277 159L286 157M278 168L287 166M280 178L289 176" stroke="#8cbbad" stroke-width="3"/>
+ <path d="M243 114L258 111 272 222 256 230Z" fill="#d5773d"/><use href="#tube" transform="translate(252 265) scale(.95)"/>
+ <path d="M150 209C145 233 99 239 101 266Q103 287 144 301L188 273 201 246Z" fill="url(#sh)"/>
+ <path d="M157 249C128 243 105 249 81 271L56 296Q56 323 86 321L139 301Q170 293 184 273Z" fill="url(#suit)"/>
+ <path d="M74 281L97 267Q111 286 138 301L87 322Q68 313 74 281" fill="url(#aqua)"/>
+ <path d="M99 266q2 17 29 32M112 261q3 18 23 32M125 260l5 10" fill="none"/>
+ <path d="M77 278Q59 282 51 301L28 318Q20 333 42 338L76 338Q95 331 99 311Z" fill="url(#suit)"/>
+ <path d="M30 319Q40 332 77 328L99 310 94 326 75 342 39 342Q22 335 30 319" fill="#1a4c59"/>
+ <path d="M47 303l13 6m-7-14 13 5m-4-14 10 6" fill="none" stroke-width="2.2"/>
+ <path d="M223 233Q259 244 259 275Q256 298 219 310L174 303 143 278 166 245Z" fill="url(#sh)"/>
+ <path d="M145 172Q147 130 194 118Q230 113 254 152L257 224 230 261Q188 263 139 232Z" fill="url(#suit)"/>
+ <path d="M191 138L240 143Q249 176 229 217L200 238 170 219 179 153Z" fill="url(#aqua)"/>
+ <path d="M137 212Q176 252 247 227L242 248Q193 274 141 233Z" fill="#143444"/>
+ <path d="M223 232l18-4 2 14-18 5ZM176 232l15 5-3 14-14-4Z" fill="#f3ce83" stroke-width="2"/>
+ <path d="M229 263Q214 245 191 246Q170 245 164 267L139 315 170 333Q200 321 227 301Q247 288 229 263Z" fill="url(#suit)"/>
+ <path d="M161 273Q174 253 201 269L222 300 187 326 149 310Z" fill="url(#aqua)"/>
+ <path d="M155 282l36 25 23-14m-65 1 37 25 21-15m-19 1-3 13" stroke-width="2" fill="none"/>
+ <path d="M151 303Q131 313 129 339L107 362Q100 376 121 383L151 375Q167 367 174 354L185 330Z" fill="url(#suit)"/>
+ <path d="M130 333L160 348 172 323 150 310Z" fill="#d08043"/><path d="M117 361Q132 372 150 359L167 340 176 349 155 377 121 388Q97 385 104 366Z" fill="url(#sh)"/>
+ <path d="M112 370L121 382M121 366L131 379M130 355L143 372M140 351L153 365M152 341L163 353" stroke="#91b1ae" stroke-width="2"/>
+ <path d="M151 131Q154 150 188 159Q228 164 245 131L236 116 155 112Z" fill="#49787a"/>
+ <path d="M144 129Q174 154 216 142L238 129 244 137Q196 176 143 138Z" fill="#ebbc75" stroke-width="2"/>
+ <path d="M132 117Q102 96 116 55Q124 24 162 15Q211 1 241 31C265 56 263 103 238 125Q211 146 169 137Q148 133 132 117Z" fill="url(#suit)"/>
+ <path d="M116 72Q116 39 153 24Q192 10 221 32Q168 12 136 54Z" fill="#ffeeae" stroke="none"/>
+ <path d="M135 119Q156 141 206 129L230 105 244 111Q220 148 165 136Z" fill="#438481" stroke-width="1.4"/>
+ <path d="M156 22Q203 11 227 43L246 41Q225 6 171 14Z" fill="#dfa044" stroke-width="1.8"/>
+ <path d="M118 61Q139 29 177 36Q227 40 229 81C227 110 203 132 175 130Q130 126 117 97Q107 76 118 61Z" fill="#387d80"/>
+ <path d="M123 62Q144 34 181 42C217 50 231 78 210 104Q192 128 158 118C125 108 110 82 123 62Z" fill="url(#glass)" stroke-width="4"/>
+ <path d="M122 83Q127 105 158 116C189 125 199 109 205 102Q174 116 155 104L128 74Z" fill="#1c6069" stroke="none"/>
+ <path d="M129 65Q143 42 176 48M128 72l-1 6" fill="none" stroke="#92f7eb" stroke-width="3"/>
+ <path d="M168 108q23 4 40-18M172 112q20 1 32-10" stroke="#f8d895" stroke-width="1.7" fill="none"/>
+ <g fill="#faffea" stroke="none"><circle cx="180" cy="65" r="2"/><circle cx="155" cy="90" r="1.5"/><circle cx="198" cy="82" r="1.3"/><path d="M152 60l2 6 5 1-5 1-2 6-1-6-6-1 6-1Z"/></g>
+ <ellipse cx="238" cy="84" rx="18" ry="27" fill="url(#suit)"/><ellipse cx="240" cy="84" rx="11" ry="19" fill="url(#sh)" stroke-width="2"/><ellipse cx="241" cy="84" rx="6" ry="13" fill="#eabe7a" stroke-width="1.4"/>
+ <path d="M202 123l-5 7M209 118l-3 9M218 113l-4 8" stroke-width="2"/>
+ <path d="M147 151Q114 139 101 178L83 204Q72 224 98 234Q124 246 153 197L168 176" fill="url(#suit)"/>
+ <path d="M105 169Q101 186 127 199L134 187 112 158Z" fill="#e7994c"/>
+ <path d="M101 190l15 10m-23-3 13 14" stroke-width="2.2"/>
+ <path d="M81 219L114 236 130 211 91 192Z" fill="url(#sh)"/>
+ <circle cx="135" cy="211" r="85" fill="url(#flare)" stroke="none"/>
+ <path d="M133 142L182 165 135 192 86 168Z" fill="#b7ffdd" stroke="#227569"/>
+ <path d="M86 168L135 192V242L85 215Z" fill="#2db8a4" stroke="#0e665e"/><path d="M135 192L182 165V214L135 242Z" fill="#1c817f" stroke="#0d4f53"/>
+ <path d="M89 170L135 193 180 168M135 193v45M107 158l50 22v43M111 227v-48l47-25M88 190l47 25 45-24" fill="none" stroke="#b7ffe7" stroke-width="1.7"/>
+ <path d="M90 194q-12-16-18-4-6 21 12 33l18 9q16 3 12-7l-8-7q10 4 9-6l-17-12Z" fill="url(#suit)"/>
+ <path d="M83 199l25 16M82 207l23 15M84 217l14 9" stroke-width="1.7"/>
+ <path d="M238 149Q273 131 278 174Q285 197 265 219Q246 241 214 239L178 227 189 196 217 197Q218 165 238 149Z" fill="url(#suit)"/>
+ <path d="M226 159Q233 182 273 182L277 193Q251 201 219 178Z" fill="#d98846"/>
+ <path d="M216 198Q251 203 229 235L202 236 187 200Z" fill="url(#aqua)"/>
+ <path d="M226 196q20 7 9 36m4-32q13 3 8 23m4-22q8 3 5 17" fill="none" stroke-width="2"/>
+ <path d="M190 187l24 12-8 38-28-6Z" fill="url(#sh)"/>
+ <path d="M186 195Q169 170 161 180l8 17-20 12Q131 227 156 235Q174 241 189 227L196 201Z" fill="url(#suit)"/>
+ <path d="M145 215l25-12m-24 21 26-14m-20 21 25-15" stroke-width="1.8"/>
+ <path d="M258 155l6 2m-16 5 12 5" stroke-width="2.4"/><use href="#bolt" x="267" y="173"/><use href="#bolt" x="233" y="53"/>
+ <g stroke-width="2"><use href="#tile" transform="translate(49 110) rotate(-15) scale(.55)"/><use href="#tile" transform="translate(325 265) rotate(18) scale(.45)"/></g>
+ <g stroke="#f6df9e" stroke-width="1.8"><path d="M56 151v20m-10-10h20M325 83v19m-9-10h19M73 54v11m-6-5h11M290 304v13m-6-6h13"/></g>
+</g></svg></div></div>
+<div class="greet"><h1>你好，大数据！</h1><p>大数据技术及应用　·　15 章图解与期末练习</p><div class="enter"><a id="start" href="#plan"><i data-icon="book"></i><span>开始复习</span></a><a href="#contents"><i data-icon="list"></i>全书目录</a></div></div>
+<button id="pause" aria-label="暂停星图动画"><i data-icon="pause"></i></button>
+<a id="dive" aria-label="浏览目录" href="#contents"><i data-icon="down"></i></a>
+</div>
+<div id="contents"><div class="pre">图解大数据　 ·　 交互式教程</div><h2>全书目录</h2><p>核心篇 10 章，拓展篇 5 章。点星球可以直接进入相应主题。</p><p class="row" style="margin-top:20px"><a class="btn primary" href="#plan">考前路线</a><a class="btn" href="#practice">习题中心</a><a class="btn" href="#local">综合自测卷</a><a class="btn" href="#exam">模拟卷</a><a class="btn" href="#wrong">错题本</a></p>
+<div id="bookIndex"></div><div class="credits">独立整理的学习笔记与练习。HDFS 分册参考<a href="https://www.bilibili.com/video/BV1ZZ421W7o2/" target="_blank" rel="noopener noreferrer">哈喽鹏程《分布式文件系统 HDFS 精讲》</a>九集视频编写。阅读布局参考<a href="https://www.hello-algo.com/" target="_blank" rel="noopener noreferrer">《Hello 算法》</a>，插图及主观练习为本书编写。<br>本机导入的题目和字幕由浏览器在设备上读取。</div></div></section>
+<div id="shade" hidden></div><div id="reader" hidden><aside id="rail" aria-label="全书目录"></aside><main id="book"></main><aside id="outline" aria-label="本章目录"></aside></div>
+<dialog id="popup"><header><h2 id="dialogTitle"></h2><button data-action="close" aria-label="关闭"><i data-icon="x"></i></button></header><div id="inside"></div></dialog>
+<div id="toast" role="status"></div>
+<dialog id="deviceBox" aria-labelledby="devTitle"><header><h2 id="devTitle">本机资料</h2><button id="exitDevice" aria-label="关闭本机资料">×</button></header><div id="devicePanel"></div></dialog>
+<noscript>请启用 JavaScript 后再阅读交互教程。</noscript>
+<script src="./assets/device.js?v=1"></script>
+<script src="./assets/chapters.js?v=1"></script>
+<script src="./assets/practice.js?v=1"></script>
+<script src="./assets/reader.js?v=1"></script>
+</body></html>

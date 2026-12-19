@@ -1,0 +1,19 @@
+# Publish only the site. Keep optional device files and backups out of Git.
+*
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/index.html
+!/hdfs.html
+!/assets/
+!/assets/chapters.js
+!/assets/practice.js
+!/assets/reader.js
+!/assets/reader.css
+!/assets/device.js
+!/assets/mark.svg
+!/assets/site.css
+!/assets/hdfs.js
+!/assets/hdfs-art.js
+!/assets/hdfs-lessons.js
+!/assets/hdfs.css
