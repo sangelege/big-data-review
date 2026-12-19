@@ -184,10 +184,15 @@ html.dark{
  .v-walk>div,.v-stage,.v-film,.v-lab,.v-group{break-inside:avoid}
 }
 /* Scene objectives and the paper order stub */
-#book .v-mission{border-left:3px solid var(--vs);background:var(--quiet);padding:13px 17px;font-size:14px;margin:13px 0 0;line-height:1.8}
-.v-mission span{display:block;font-size:12px;letter-spacing:.05em;color:var(--vm)}
-.v-mission b{font-size:15px;font-weight:620}
-.v-mission summary{color:var(--vg);font-size:13px;list-style-position:inside;margin-top:4px}
+#book .v-mission{border-left:3px solid var(--vs);background:var(--quiet);padding:9px 15px;font-size:14px;margin:11px 0 0;line-height:1.8}
+#book .v-project .v-target-copy{font-size:15px;line-height:1.82;color:var(--vi);margin:12px 0 16px}
+.v-target-copy strong{font-size:13px;display:inline-block;white-space:nowrap;font-weight:650;padding:1px 8px;margin-right:9px;background:var(--vl);color:var(--vg);border-radius:5px}
+.v-home-links{display:flex;align-items:center;flex-wrap:wrap;gap:8px 19px;margin-top:9px;color:var(--vg);font-size:14px}
+.v-home-links a{color:var(--vg);white-space:nowrap;text-decoration:none;font-weight:590}
+.v-home-links a:hover{text-decoration:underline}
+#book .v-hero p,#book .v-progress p{text-wrap:balance}
+@media(max-width:720px){#book .v-hero p,#book .v-progress p{text-wrap:pretty}.v-home-links{gap:7px 14px}}
+.v-mission summary{color:var(--vg);font-size:13px;list-style-position:inside;margin-top:0}
 #book .v-mission p{font-size:14px;margin:5px 0;color:var(--dim)}
 .v-achieve:not(:empty){padding-top:9px;border-top:1px solid var(--vf);margin-top:8px;color:var(--vg)}
 #book .v-achieve a{font-weight:650;color:var(--vg);text-decoration:underline}

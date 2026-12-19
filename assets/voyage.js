@@ -85,8 +85,8 @@ function vChapterSpot(n){
  return `<div class="v-start">${link(first.route,done?'继续第 '+two(first.k)+' 讲':'从第 01 讲学起','primary')}<a href="#ch${n}/lessons">九讲目录　${done} / 9</a>${anno}</div>`+vStudio(n)
 }
 function vStudio(n){
- const [t,h]=voyageArc[n-1];
- return `<section class="v-project" id="studio" data-nav="订单实验"><div class="v-topline"><b>订单 o38　·　${two(n)} / 15</b><a href="#journey">全程地图 ⟶</a></div><h2>${t}</h2><p>${h}</p><div id="vScene" data-n="${n}"></div></section>`
+ const [t]=voyageArc[n-1];
+ return `<section class="v-project" id="studio" data-nav="订单实验"><div class="v-topline"><b>订单 o38　·　${two(n)} / 15</b><a href="#journey">全程地图 ⟶</a></div><h2>${t}</h2><p class="v-target-copy"><strong>动手目标</strong>${esc(vQuests[n][0])}</p><div id="vScene" data-n="${n}"></div></section>`
 }
 function vMenu(n,compact=false){
  return `<div class="v-lessons${compact?' v-compact':''}">${lessonsOf(n).map(f=>`<a href="#${f.route}" class="v-line"><span class="v-n">${two(f.k)}</span><span>${f.title}${focusSection(n,f.part)?focusStar:''}</span><small>${vLearned(f)?'✓ 完成':vDid(f)?vDid(f)+' / 5':'↗'}</small></a>`).join('')}</div>`
@@ -110,8 +110,8 @@ function vTopLink(){
 }
 function vLanding(){
  const c=[...lessons.values()].filter(vLearned).length;
- let h=`<div class="v-hero"><div class="v-topline"><b>图解大数据　 /　 交互精读</b><a href="#contents">全书目录 ↗</a></div><h1>一笔午餐订单的旅程</h1><p>12 点 04 分，你在南窗付了 15 元。接下来，谁会记住这次付款？它又怎样影响明天的菜单？</p>${vCity()}<div class="v-home-row">${link(S.backTo&&lessons.has(S.backTo)?S.backTo:'ch1/studio',S.backTo&&lessons.has(S.backTo)?'继续上次精读':'跟着订单出发','primary')}${link('focus','老师划的重点')}<span>完成 ${c} / 135 讲</span></div></div>`;
- h+=`<div class="v-progress"><progress aria-label="完成的精读课" value="${c}" max="135"></progress><p>先在主图里完成一个小目标，再读九讲，最后回到正文练题。金色星标对应课件重点。<a href="#journey/passport">查看订单存根 →</a>　<a href="#journey/support">保存讲义</a></p></div>`;
+ let h=`<div class="v-hero"><div class="v-topline"><b>图解大数据　 /　 交互精读</b><a href="#contents">全书目录 ↗</a></div><h1>一笔午餐订单的旅程</h1><p>12 点 04 分，你在南窗付了 15 元。谁记下了这笔钱？它又怎样影响明天的菜单？</p>${vCity()}<div class="v-home-row">${link(S.backTo&&lessons.has(S.backTo)?S.backTo:'ch1/studio',S.backTo&&lessons.has(S.backTo)?'继续上次精读':'跟着订单出发','primary')}${link('focus','老师划的重点')}<span>完成 ${c} / 135 讲</span></div></div>`;
+ h+=`<div class="v-progress"><progress aria-label="完成的精读课" value="${c}" max="135"></progress><p>先动手做实验，再读九讲，最后回到正文练题。金色星标对应课件重点。</p><div class="v-home-links"><a href="#journey/passport">查看订单存根 →</a><a href="#journey/support">保存讲义</a><a href="#library">配套视频</a></div></div>`;
  for(let j=0;j<5;j++){
   let g='';
   for(let n=3*j+1;n<=3*j+3;n++)g+=`<article class="v-group"><a class="v-route" href="#ch${n}/studio"><span class="v-mini">${vIcon(n,52)}</span><span><small>${two(n)}　${short[n]} ${FocusChapters[n]?focusStar:''}</small><b>${voyageArc[n-1][0]}</b></span><span>${S.badges?.includes(n)?'✓ ':''}→</span></a><details><summary>本章九讲　·　完成 ${vChapterCount(n)} / 9</summary>${vMenu(n,true)}</details></article>`;

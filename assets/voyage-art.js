@@ -362,8 +362,8 @@ const vQuests=[null,
  ['只推荐一项，揭晓下月记录，让精确率和召回率都达到 100%。','用共同购买数寻找小禾最相似的同学，去掉小禾已买的菜。','预测集合和真实集合完全重合。这只是单个例子，要在更多用户和后续时间段验证。',s=>s.show&&s.pick.length===1&&s.pick[0]===2]
 ];
 function vQuestPanel(n){
- const [ask,hint]=vQuests[n];
- return `<div class="v-mission"><div><span>动手目标　${two(n)}</span><b>${ask}</b></div><details><summary>给我提示</summary><p>${hint}</p></details><div class="v-achieve" aria-live="polite"></div></div>`
+ const [,hint]=vQuests[n];
+ return `<div class="v-mission"><details><summary>给我提示</summary><p>${hint}</p></details><div class="v-achieve" aria-live="polite"></div></div>`
 }
 function vCheckQuest(root,n,s){
  const [,,why,win]=vQuests[n],line=root.querySelector('.v-achieve'),valid=!!win(s),got=!!S.badges?.includes(n);
