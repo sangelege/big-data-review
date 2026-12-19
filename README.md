@@ -1,13 +1,26 @@
 # 图解大数据
 
-[开始阅读](https://sangelege.github.io/big-data-review/) · [习题中心](https://sangelege.github.io/big-data-review/#practice) · [HDFS 分册](https://sangelege.github.io/big-data-review/hdfs.html#ch1)
+[跟着一笔午餐订单学大数据](https://sangelege.github.io/big-data-review/#journey) · [课件重点](https://sangelege.github.io/big-data-review/#focus) · [分讲题库](https://sangelege.github.io/big-data-review/#drills) · [配套视频](https://sangelege.github.io/big-data-review/#library) · [图解 HDFS](https://sangelege.github.io/big-data-review/hdfs.html#ch1)
 
-以分布式存储和计算为主线，用小型实验推导每一步。建议从 HDFS 的读写路径开始，再按学习路线练习数据库、批处理、资源调度、流计算、图计算和推荐系统。
+[![南窗食堂的一笔订单，怎样从付款记录变成一张报表](assets/journey.svg)](https://sangelege.github.io/big-data-review/#journey)
 
-- 主书有 15 章、113 个小节、15 个动手实验。
-- 章末有 45 道自编客观题和 45 道主观练习。另有 20 题限时模拟和 23 题综合自测。
-- HDFS 分册包含九讲图解和 45 道小测。
-- 桌面端可以按 Ctrl K 或 ⌘ K 搜索正文、术语与练习。手机端点击顶栏的搜索图标。
+中午 12 点 04 分，你在食堂南窗付了 15 元。手机没有收到回执，又发了一次。报表会记成 30 元吗？如果写入文件的机器中途断开，怎样知道订单是否已经送达？
+
+这本书用虚构订单 o38 串起 15 章。零基础读者可以从[第一笔记录](https://sangelege.github.io/big-data-review/#lesson01-01)开始，也可以直接试试下面三个实验。
+
+| 试一试 | 操作 | 想一想 |
+| --- | --- | --- |
+| [文件写入](https://sangelege.github.io/big-data-review/#ch3/studio) | 断开 DN2，再按步推进 | 数据到达最后一台机器时，客户端能立刻删掉待确认的包吗？ |
+| [Shuffle](https://sangelege.github.io/big-data-review/#ch7/studio) | 先在本地求和，再换分区 | 少传了一条记录，南窗合计为什么仍然相同？ |
+| [迟到的付款](https://sangelege.github.io/big-data-review/#ch12/studio) | 改变水位线和允许迟到时间 | 同一笔迟到的付款，什么时候还能更新原窗口？ |
+
+## 怎样读
+
+- **交互精读**　每章九讲，共 135 讲。每讲有一段六步图解、三个思考问题、一个双参数实验和五道随堂题。810 个图解步骤可以播放、暂停、调速、放大或逐步回看。部分图解使用共用的流程、时间轴和对照图，其余采用专门绘制的技术插图。
+- **订单实验**　每章主图都有动手目标和提示。完成后可以在[订单存根](https://sangelege.github.io/big-data-review/#journey/passport)上看到印记。各讲的例题另给条件，实验都在浏览器中模拟。
+- **随堂练习**　共 405 道辨析和 270 道计算，含答案与推导。改变一次实验参数并答对五题即完成本讲。错题可以回到原讲解重练。
+- **正文速查**　保留原书 113 个小节、15 个综合实验、45 道客观题、45 道主观练习、20 题模拟卷、23 题综合自测，以及独立 HDFS 分册。按 Ctrl K 或 ⌘ K 可搜索全文。
+- **留一份讲义**　在[使用说明](https://sangelege.github.io/big-data-review/#journey/support)保存完整 Markdown，或在各章九讲目录下保存单章。讲义只包含公开的精读课文、练习与参考资料，便于长期离线查阅。
 
 ## [老师划的重点](https://sangelege.github.io/big-data-review/#focus)
 
@@ -41,8 +54,14 @@ python -m http.server 8000 --bind 127.0.0.1
 
 打开 [本机预览](http://127.0.0.1:8000/)。主书入口为 `index.html`，分册入口为 `hdfs.html`，脚本和样式位于 `assets/`。无需后端服务或第三方统计脚本。
 
-## 参考资料
+## 维护与检查
 
-阅读形式参考 [Hello 算法](https://www.hello-algo.com/)。HDFS 分册参考 [哈喽鹏程的 HDFS 视频](https://www.bilibili.com/video/BV1ZZ421W7o2/)。延伸阅读见各章的参考链接及[资料页](https://sangelege.github.io/big-data-review/#sources)。
+主书在浏览器里直接运行。练习和图解的基础数据在 `assets/voyage-data.js`，插图和订单实验在 `assets/voyage-art.js`，逐步演示与数值实验在 `assets/voyage-films.js`，精读页面与讲义导出在 `assets/voyage.js`。原书和新增内容共用搜索、进度和错题机制。维护题目时请保留旧编号，并同时核对题目条件、计算公式和解析。
 
-这是独立整理的学习资料，试题为自编练习，不代表学校或考试平台的命题范围。
+在仓库根目录执行 `node tests/check.mjs` 即可离线校验课程结构、示意图、参数边界、答案编号和参考链接格式。修改交互后还应在浏览器中检查手机宽度、键盘操作、错题复练和记录恢复。
+
+## 来源与设计参考
+
+[配套视频与资料](https://sangelege.github.io/big-data-review/#library)按章列出[哈喽鹏程](https://space.bilibili.com/605017590)的相关公开视频和参考阅读。取材范围以各章说明为准，图计算另列 Pregel 论文和 GraphX 指南。历史架构及课件例图按教学情境解释，产品细节以相应版本的官方文档为准。
+
+阅读与交互设计受 [Hello 算法](https://www.hello-algo.com/)、[Red Blob Games](https://www.redblobgames.com/)、[CPU Land](https://cpu.land/) 和 [Bartosz Ciechanowski](https://ciechanow.ski/) 的启发。图解、订单案例及公开练习为独立编写，课件重点用于学习排序，不能据此推定考试范围。

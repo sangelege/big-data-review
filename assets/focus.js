@@ -85,7 +85,7 @@ function focusOverview(){
 function focusPage(f){
  const [ask,hint,solution,rubric]=f.task, last=FocusTopics[f.num], g=FocusChapters[f.n],label=`<a href="#focus/group${f.n}">${focusStar} 老师划的重点</a>　 /　专题 ${f.code}`;
  const top=headline(label,f.title,fmt(f.intro))+`<div class="f-origin"><span>${focusTag(f.flag)}　第 ${f.n} 章 · 课件 ${f.ref} · 第 ${f.pages} 页</span><p>${g.note}</p></div>`+row(link(f.route+'/demo','动手推演')+link(f.route+'/drill','练 5 道客观题','primary')+link(f.route+'/write','主观题'))+
- `<p class="sub">对应网站正文　${f.at.map(i=>`<a href="#ch${f.n}/s${i}">${f.n}.${i}</a>`).join('　')}</p>`;
+ `<div class="v-dive">${lessonsOf(f.n).filter(x=>f.at.includes(x.part)).map(x=>`<a href="#${x.route}"><small>图解 ${two(x.k)}</small> ${x.title} →</a>`).join("")}<a href="#ch${f.n}/studio">本章订单实验 →</a></div><p class="sub">对应网站正文　${f.at.map(i=>`<a href="#ch${f.n}/s${i}">${f.n}.${i}</a>`).join('　')}</p>`;
  const explain=section('explain','分步讲解',f.steps.map(([h,p],j)=>`<div class="f-step"><span>${j+1}</span><h3>${h}</h3><p>${fmt(p)}</p></div>`).join('')+(f.table?table(f.table):'')+(f.codeBlock?`<pre class="snippet"><code>${esc(f.codeBlock)}</code></pre>`:''));
  const [title,problem,...lines]=f.example;
  const example=section('case','例题与推导',`<div class="f-example"><h3>${title}</h3><p>${fmt(problem)}</p>${list(lines)}</div>`+box('容易失分',fmt(f.trap)));
@@ -108,7 +108,7 @@ function focusSearch(){
 }
 function focusSave(){
  const study={},special={};
- for(const [id,result] of Object.entries(S.study)) (id.startsWith('fx')?special:study)[id]=result;
+ for(const [id,result] of Object.entries(S.study)) ((id.startsWith('fx')||id.startsWith('ls'))?special:study)[id]=result;
  const {study:unused,m,...rest}=S;
  localStorage.setItem(storeKey,JSON.stringify({study,m}));
  localStorage.setItem(sharedKey,JSON.stringify({...rest,special}))
