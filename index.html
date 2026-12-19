@@ -4,7 +4,8 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="./assets/mark.svg"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>图解大数据 · 交互式教程</title>
-<link rel="stylesheet" href="./assets/reader.css?v=1"><link rel="stylesheet" href="./assets/site.css?v=1"></head>
+<link rel="stylesheet" href="./assets/reader.css?v=1"><link rel="stylesheet" href="./assets/site.css?v=1">
+<link rel="stylesheet" href="./assets/focus.css?v=2"></head>
 <body class="cover">
 <header id="bookhead"><div class="topbar">
 <button id="hamb" data-action="menu" aria-label="打开全书目录"><i data-icon="menu"></i></button>
@@ -103,11 +104,11 @@
  <g stroke-width="2"><use href="#tile" transform="translate(49 110) rotate(-15) scale(.55)"/><use href="#tile" transform="translate(325 265) rotate(18) scale(.45)"/></g>
  <g stroke="#f6df9e" stroke-width="1.8"><path d="M56 151v20m-10-10h20M325 83v19m-9-10h19M73 54v11m-6-5h11M290 304v13m-6-6h13"/></g>
 </g></svg></div></div>
-<div class="greet"><h1>你好，大数据！</h1><p>大数据技术及应用　·　15 章图解与期末练习</p><div class="enter"><a id="start" href="#plan"><i data-icon="book"></i><span>开始复习</span></a><a href="#contents"><i data-icon="list"></i>全书目录</a></div></div>
+<div class="greet"><h1>你好，大数据！</h1><p>大数据技术及应用　·　15 章图解与期末练习</p><div class="enter"><a id="start" href="#plan"><i data-icon="book"></i><span>开始复习</span></a><a class="f-cover" href="#focus"><svg class="f-star" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 1.9 3 6.45 7.1.85-5.2 4.9 1.32 7.03L12 17.6l-6.22 3.53 1.32-7.03-5.2-4.9L9 8.35Z"/></svg>老师划的重点</a><a href="#contents"><i data-icon="list"></i>全书目录</a></div></div>
 <button id="pause" aria-label="暂停星图动画"><i data-icon="pause"></i></button>
 <a id="dive" aria-label="浏览目录" href="#contents"><i data-icon="down"></i></a>
 </div>
-<div id="contents"><div class="pre">图解大数据　 ·　 交互式教程</div><h2>全书目录</h2><p>核心篇 10 章，拓展篇 5 章。点星球可以直接进入相应主题。</p><p class="row" style="margin-top:20px"><a class="btn primary" href="#plan">考前路线</a><a class="btn" href="#practice">习题中心</a><a class="btn" href="#local">综合自测卷</a><a class="btn" href="#exam">模拟卷</a><a class="btn" href="#wrong">错题本</a></p>
+<div id="contents"><div class="pre">图解大数据　 ·　 交互式教程</div><h2>全书目录</h2><p>核心篇 10 章，拓展篇 5 章。金色星标表示该章有课件明确标出的重点。</p><p class="row" style="margin-top:20px"><a class="btn primary" href="#focus">重点精讲与 72 题</a><a class="btn" href="#plan">考前路线</a><a class="btn" href="#practice">习题中心</a><a class="btn" href="#local">综合自测卷</a><a class="btn" href="#exam">模拟卷</a><a class="btn" href="#wrong">错题本</a></p>
 <div id="bookIndex"></div><div class="credits">独立整理的学习笔记与练习。HDFS 分册参考<a href="https://www.bilibili.com/video/BV1ZZ421W7o2/" target="_blank" rel="noopener noreferrer">哈喽鹏程《分布式文件系统 HDFS 精讲》</a>九集视频编写。阅读布局参考<a href="https://www.hello-algo.com/" target="_blank" rel="noopener noreferrer">《Hello 算法》</a>，插图及主观练习为本书编写。<br>本机导入的题目和字幕由浏览器在设备上读取。</div></div></section>
 <div id="shade" hidden></div><div id="reader" hidden><aside id="rail" aria-label="全书目录"></aside><main id="book"></main><aside id="outline" aria-label="本章目录"></aside></div>
 <dialog id="popup"><header><h2 id="dialogTitle"></h2><button data-action="close" aria-label="关闭"><i data-icon="x"></i></button></header><div id="inside"></div></dialog>
@@ -117,5 +118,7 @@
 <script src="./assets/device.js?v=1"></script>
 <script src="./assets/chapters.js?v=1"></script>
 <script src="./assets/practice.js?v=1"></script>
-<script src="./assets/reader.js?v=1"></script>
+<script src="./assets/focus-data.js?v=2"></script>
+<script src="./assets/focus.js?v=2"></script>
+<script src="./assets/reader.js?v=2"></script>
 </body></html>

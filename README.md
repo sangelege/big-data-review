@@ -9,6 +9,20 @@
 - HDFS 分册包含九讲图解和 45 道小测。
 - 桌面端可以按 Ctrl K 或 ⌘ K 搜索正文、术语与练习。手机端点击顶栏的搜索图标。
 
+## [老师划的重点](https://sangelege.github.io/big-data-review/#focus)
+
+封面和目录的金色星标对应课件明确标注。每个专题有分步例题、互动推演、5 道客观题和 1 道主观题。新增的 72 道专项题均为自编，两套常规题库共用专项进度。课件里的重点用于复习排序，不能据此推定考试范围。
+
+| 课件位置 | 专题内容 | 题数 |
+| --- | --- | ---: |
+| [第 2 章 · 17 页](https://sangelege.github.io/big-data-review/#focus/group2) | 2.3.4 Hadoop 配置与启动 | 12 |
+| [第 3 章 · 1–2 页](https://sangelege.github.io/big-data-review/#focus/group3) | 整章，尤其 3.6 读写和 3.7 编程 | 24 |
+| [第 5 章 · 25、32 页](https://sangelege.github.io/big-data-review/#focus/group5) | 5.5 CAP、BASE、最终一致性 | 12 |
+| [第 7 章 · 13、16、25 页](https://sangelege.github.io/big-data-review/#focus/group7) | 7.2 体系结构、7.3 流程与 Shuffle | 12 |
+| [第 10 章 · 20、41–42 页](https://sangelege.github.io/big-data-review/#focus/group10) | 10.3 Spark 运行架构、RDD 和阶段划分 | 12 |
+
+[12 题考前混练](https://sangelege.github.io/big-data-review/#focusMix) 从每个专题抽 1 题，优先选错题和未做题。可以中途离开并继续作答。核对后查看分数，从错题直接跳到对应讲解。混练复用专项题，不重复计算题量。
+
 ## 本机资料
 
 网站内置自编练习，可直接学习。仓库不提供其他课程的原题、机器字幕、课件和个人学习记录。
